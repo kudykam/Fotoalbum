@@ -218,6 +218,10 @@ textarea::placeholder{color:var(--muted);font-style:italic}
 .rawtxt{font-family:var(--text);font-size:15px;color:var(--muted);max-height:90px;overflow:auto}
 .recbar{font-size:13px;font-weight:700;color:var(--rec)}
 .mode.rec{background:var(--rec);color:var(--rec-ink)}
+.cap-body{position:relative}
+.cap.wait textarea{background:var(--side);color:var(--muted);opacity:.45}
+.waitov{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;gap:12px;background:rgba(120,128,124,.55);border-radius:10px;font-size:20px;font-weight:700;color:var(--ink);text-align:center;padding:10px;cursor:progress}
+.okbtn.nocap{background:var(--side);border:2px dashed var(--manual);color:var(--manual)}
 .shimmer{height:6px;border-radius:99px;background:linear-gradient(90deg,var(--accent-soft),var(--accent),var(--accent-soft));background-size:200% 100%;animation:sh 1s linear infinite}
 @keyframes sh{to{background-position:-200% 0}}
 .fix{border-top:1px dashed var(--line);padding-top:6px;font-size:15px;display:flex;gap:10px;align-items:baseline}

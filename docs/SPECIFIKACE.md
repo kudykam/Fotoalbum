@@ -307,6 +307,9 @@ Názvy, ikony a barvy kláves jsou **stejné jako tlačítka v Pracovně** – d
 #### 2.16.4 Zjistit polohu (AI, na vyžádání)
 Na přání uživatele (12. 12. 2026) má Pracovna tlačítko **Zjistit polohu** (vedle Korektury, jen se zadaným klíčem AI). Po stisku se **zmenšený náhled** fotky (1024 px, ne originál) pošle do AI spolu s názvem složky, datem a slovníčkem; AI odhadne místo („hrad Blarney, Cork, Irsko“). Výsledek se ukáže jako odhad a nabídne **Vložit na začátek popisku**; nic se neuloží samo. Když to nejde poznat, aplikace to řekne. Bez stisku tlačítka se fotky do AI neposílají.
 
+#### 2.16.5 Čekání na AI a „Další – bez popisku“
+Na přání uživatele (12. 12. 2026): (1) Když AI zrovna přepisuje diktát nebo upravuje text, popisek je **výrazně zašedlý přes celé pole** s velkým nápisem „počkejte“ (u přepisu s uplynulými sekundami) a nejde do něj psát. (2) Když fotka **nemá žádný popisek** (a nic se nediktuje ani nepřepisuje), hlavní tlačítko má **jinou barvu (modrá, čárkovaný okraj) a text „Další – bez popisku“**; kliknutím se fotka označí „bez popisku“ a přejde se dál (stejně jako tlačítko Bez popisku, jde to vrátit tlačítkem Zpět).
+
 #### 2.16.3 Pořadí etap
 1. Klávesy F13–F18 + profil pro Stream Deck (vyzkoušet se Stream Deck Mobile v telefonu).
 2. Místo z GPS offline: zobrazení v poli popisku, zápis jako nadpis, úprava korektury.

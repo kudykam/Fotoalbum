@@ -734,7 +734,11 @@ function fitImage() {
 
 function renderCaption(newPhoto) {
   const p = S.cur, ta = $("ta");
-  ta.disabled = !p || p.status === "del" || folderMetadataLoading;
+  const waiting = !!(S.aiWorking || (R.pending && !R.on));
+  ta.disabled = !p || p.status === "del" || folderMetadataLoading || waiting;
+  $("cap").classList.toggle("wait", waiting);
+  $("waitOv").hidden = !waiting;
+  $("waitT").textContent = S.aiWorking ? "AI upravuje text – chvíli počkejte" : pendingText();
   if (newPhoto) ta.value = p ? p.caption : "";
   const dirty = isDirty();
   const st = !p ? "none" : dirty ? (ta.value.trim() ? "edit" : "none") : p.status;
@@ -789,7 +793,9 @@ function renderButtons() {
   $("ok").disabled = lock || p.status === "del" || S.aiWorking;
   $("locate").disabled = lock || R.on || S.locating || p.status === "del";
   $("locateT").textContent = S.locating ? "Hledám místo…" : "Zjistit polohu";
-  $("okT").textContent = p && !neighbour(1) ? "Schválit (poslední fotka)" : "Schválit a další fotka";
+  const nocap = noCaption();
+  $("ok").classList.toggle("nocap", nocap);
+  $("okT").textContent = nocap ? (neighbour(1) ? "Další – bez popisku" : "Bez popisku (poslední fotka)") : p && !neighbour(1) ? "Schválit (poslední fotka)" : "Schválit a další fotka";
   $("hint").textContent = folderMetadataLoading ? "Načítám metadata pro úpravy popisků…" : R.on ? "Až domluvíte, stiskněte Zastavit – korektura proběhne sama." : "Text můžete kdykoli psát nebo opravovat přímo v poli.";
   if (R.on) { $("prev").disabled = $("next").disabled = $("skip").disabled = $("undo").disabled = $("redo").disabled = true; }
 }
@@ -958,10 +964,15 @@ async function stopAndCorrect() {
   if (receive || !S.ai || !S.ai.hasKey) return;
   if (S.fixText || (isDirty() && $("ta").value.trim())) await improveCaption();
 }
+/** Fotka nemá žádný popisek a nic se nediktuje ani nepřepisuje: hlavní tlačítko pak označí fotku „bez popisku“ (2.16.5). */
+function noCaption() {
+  const p = S.cur;
+  return !!p && p.status !== "del" && !$("ta").value.trim() && !S.fixText && !R.on && !R.pending && !S.aiWorking;
+}
 /** Diktovat: 1. stisk nahrává, 2. stisk zastaví a udělá korekturu. */
 function toggleDictation() { return R.on ? stopAndCorrect() : recStart(); }
 /** Schválit a další: během nahrávání nejdřív zastaví a udělá korekturu, uloží až další stisk. */
-function approveOrCorrect() { return R.on && !R.receive ? stopAndCorrect() : approveAndNext(); }
+function approveOrCorrect() { return noCaption() ? skipPhoto() : R.on && !R.receive ? stopAndCorrect() : approveAndNext(); }
 async function approveAndNext() {
   if (!S.cur || S.busy) return;
   if (R.on) await recStop();
