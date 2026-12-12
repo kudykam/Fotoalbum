@@ -781,7 +781,7 @@ function renderButtons() {
   $("aiT").textContent = S.aiWorking ? "Upravuji…" : S.fixText ? "Použít úpravu" : redoMode ? "Upravit znovu" : "Korektura";
   $("ok").disabled = lock || p.status === "del" || S.aiWorking;
   $("okT").textContent = p && !neighbour(1) ? "Schválit (poslední fotka)" : "Schválit a další fotka";
-  $("hint").textContent = folderMetadataLoading ? "Načítám metadata pro úpravy popisků…" : R.on ? "Až domluvíte, stiskněte Zastavit nebo rovnou Korekturu." : "Text můžete kdykoli psát nebo opravovat přímo v poli.";
+  $("hint").textContent = folderMetadataLoading ? "Načítám metadata pro úpravy popisků…" : R.on ? "Až domluvíte, stiskněte Zastavit – korektura proběhne sama." : "Text můžete kdykoli psát nebo opravovat přímo v poli.";
   if (R.on) { $("prev").disabled = $("next").disabled = $("skip").disabled = $("undo").disabled = $("redo").disabled = true; }
 }
 
@@ -926,6 +926,19 @@ function flushSegment() {
 }
 /* ---------- schválení ---------- */
 /** Schválit text (případně použít nadiktovaný pokyn) a přejít na další fotku – bez dotazu na korekturu. */
+/** Zastavit diktování a hned udělat korekturu (specifikace 2.16.1) – děda nemusí mačkat Korekturu. */
+async function stopAndCorrect() {
+  if (!R.on) return;
+  const receive = !!R.receive;
+  R.autoFix = true;
+  try { await recStop(); } finally { R.autoFix = false; }
+  if (receive || !S.ai || !S.ai.hasKey) return;
+  if (S.fixText || (isDirty() && $("ta").value.trim())) await improveCaption();
+}
+/** Diktovat: 1. stisk nahrává, 2. stisk zastaví a udělá korekturu. */
+function toggleDictation() { return R.on ? stopAndCorrect() : recStart(); }
+/** Schválit a další: během nahrávání nejdřív zastaví a udělá korekturu, uloží až další stisk. */
+function approveOrCorrect() { return R.on && !R.receive ? stopAndCorrect() : approveAndNext(); }
 async function approveAndNext() {
   if (!S.cur || S.busy) return;
   if (R.on) await recStop();
@@ -968,7 +981,7 @@ async function recStop() {
   const receive = R.receive;
   R.receive = null;
   if (receive) receive.finish(receive.value);
-  if (R.mode === "fix" && S.fixText) toast("Pokyn k úpravě je připravený. Stiskněte Použít úpravu.", null, 4000);
+  if (R.mode === "fix" && S.fixText && !R.autoFix) toast("Pokyn k úpravě je připravený. Stiskněte Použít úpravu.", null, 4000);
 }
 /** Zvuk → WAV 16 kHz mono 16 bit → base64. */
 function encodeWav(chunks, len, rate) {
@@ -1118,7 +1131,24 @@ async function openSettings() {
   closeMenu(); $("modalHost").innerHTML = "";
   showSetup(false);
 }
+/** Příkazy z kláves F13–F18 (Stream Deck, specifikace 2.16.1). Chovají se přesně jako stisk tlačítka na obrazovce,
+ *  fungují i při kurzoru v poli popisku. Zakázané tlačítko nic neudělá. */
+const COMMANDS = { prev: "prev", mic: "mic", next: "next", undo: "undo", skip: "skip", ok: "ok" };
+function command(name) {
+  if (!COMMANDS[name] || $("modalHost").innerHTML || $("work").hidden || !$("setup").hidden) return;
+  closeMenu(); $("folderMenu").hidden = true;
+  if (S.view !== "work") {
+    // Čtení: jen listování
+    if (typeof B !== "undefined" && B.reader?.album.photos && !B.intro && (name === "prev" || name === "next")) readerStep(name === "prev" ? -1 : 1);
+    return;
+  }
+  if (name === "mic" && $("aiRow").hidden) { toast("Diktování není zapnuté – chybí klíč AI v nastavení."); return; }
+  const button = $(COMMANDS[name]);
+  if (button.disabled) return;
+  button.click();
+}
 window.fotoalbum = {
+  command,
   requestClose,
   showSettings: openSettings,
   // volá Windows aplikace po zkopírování fotek z karty – strom složek se obnoví
@@ -1129,8 +1159,8 @@ window.fotoalbum = {
 $("prev").onclick = $("pL").onclick = () => step(-1);
 $("next").onclick = $("pR").onclick = () => step(1);
 $("skip").onclick = skipPhoto;
-$("mic").onclick = () => R.on ? recStop() : recStart();
-$("ok").onclick = approveAndNext;
+$("mic").onclick = toggleDictation;
+$("ok").onclick = approveOrCorrect;
 $("ai").onclick = async () => { if (R.on) await recStop(); if (R.pending) await R.queue; if ($("ta").value.trim() || S.fixText) improveCaption(); };
 $("rawBtn").onclick = () => { S.showRaw = !S.showRaw; renderCaption(false); };
 $("useRaw").onclick = () => { const p = S.cur; if (!p || !p.raw) return; $("ta").value = p.raw; S.showRaw = false; draftSave(p.path, p.raw); renderCaption(false); renderButtons(); toast("Původní text je v poli. Můžete ho upravit a znovu dát Korekturu."); };
@@ -1185,7 +1215,7 @@ document.addEventListener("keydown", e => {
   if (e.ctrlKey && e.altKey && e.code === "KeyS") { e.preventDefault(); openSettings(); return; }
   if ($("work").hidden) return;
   if (S.view !== "work") { readerKey(e); return; }
-  if (e.key === "F2") { e.preventDefault(); if (!$("mic").disabled && S.ai && S.ai.hasKey) (R.on ? recStop() : recStart()); return; }
+  if (e.key === "F2") { e.preventDefault(); if (!$("mic").disabled && S.ai && S.ai.hasKey) toggleDictation(); return; }
   if (e.key === "PageUp") { e.preventDefault(); step(-1); return; }
   if (e.key === "PageDown") { e.preventDefault(); step(1); return; }
   if (/TEXTAREA|INPUT|SELECT/.test(e.target.tagName)) return;

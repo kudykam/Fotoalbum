@@ -114,6 +114,13 @@ internal sealed class MainForm : Form
         _ = _web.CoreWebView2.ExecuteScriptAsync("window.fotoalbum && window.fotoalbum.showSettings && window.fotoalbum.showSettings()");
     }
 
+    /// <summary>Příkaz ze Stream Decku (F13–F18) – rozhraní ho provede jako stisk tlačítka na obrazovce.</summary>
+    public void SendCommand(string command)
+    {
+        if (!_loaded || _web.CoreWebView2 is null || !GlobalKeys.Commands.Contains(command)) return;
+        _ = _web.CoreWebView2.ExecuteScriptAsync($"window.fotoalbum && window.fotoalbum.command && window.fotoalbum.command('{command}')");
+    }
+
     /// <summary>Po zkopírování fotek z karty obnoví strom složek, pokud je okno otevřené.</summary>
     public void RefreshFolders()
     {

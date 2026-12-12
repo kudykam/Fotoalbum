@@ -24,6 +24,7 @@ internal sealed class TrayContext : ApplicationContext
     private RunningServer? _server;
     private Updater? _updater;
     private MainForm? _window;
+    private GlobalKeys? _keys;
     private bool _importBusy;
     private bool _exitAfterWindowCloses;
     private bool _shutDown;
@@ -51,6 +52,9 @@ internal sealed class TrayContext : ApplicationContext
             Visible = true,
         };
         _tray.DoubleClick += (_, _) => ShowWindow();
+
+        // Stream Deck (F13–F18): stisk otevře / přenese dopředu okno a provede akci jako tlačítko na obrazovce
+        try { _keys = new GlobalKeys(OnStreamDeckKey); } catch (Exception e) { Log.Error(e); }
 
         // Fotoalbum se samo zařadí mezi programy spouštěné s Windows (aby fungovalo kopírování z karty);
         // když to uživatel v menu vypne, už se to znovu nezapne.
@@ -146,7 +150,18 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (_shutDown) return;
         _shutDown = true;
+        try { _keys?.Dispose(); _keys = null; } catch (Exception e) { Log.Error(e); }
         try { _server?.Service.Shutdown(); } catch (Exception e) { Log.Error(e); }
+    }
+
+    /// <summary>Klávesa ze Stream Decku. Zavřené okno se jen otevře (bez akce, aby se nic nestalo naslepo),
+    /// otevřené okno se přenese dopředu a provede příkaz.</summary>
+    private void OnStreamDeckKey(string command)
+    {
+        if (_server is null || _shutDown) return;
+        var wasOpen = _window is { IsDisposed: false };
+        ShowWindow();
+        if (wasOpen) _window?.SendCommand(command);
     }
 
     private Task<string?> PickFolderAsync()

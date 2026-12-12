@@ -43,6 +43,7 @@ Další etapy (knihovna alb, čtení, tablet, televize) – viz specifikace, kap
 | Předchozí / další fotka | šipky na fotce, tlačítka, klávesy ← → (mimo psaní), PageUp / PageDown (i při psaní) |
 | Bez popisku (a hned další fotka) | tlačítko „Bez popisku – další fotka“, klávesa **B** |
 | Zpět / Znovu (celé akce) | tlačítka, Ctrl+Z / Ctrl+Y (mimo psaní) |
+| Stream Deck (F13–F18): Předchozí, Diktovat, Další, Zpět, Bez popisku, Schválit a další | fungují vždy, i při psaní – viz [streamdeck/NAVOD.md](streamdeck/NAVOD.md) |
 | Nastavení (složka s fotkami, velikost písma) | ⚙ v záhlaví, **Ctrl+Alt+S** |
 
 ## Struktura
