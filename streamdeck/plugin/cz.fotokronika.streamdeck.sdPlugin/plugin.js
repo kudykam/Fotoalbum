@@ -23,6 +23,8 @@ const STYLE = {
   skip: { bg: C.side, fg: "#38423d", border: C.skip, dashed: true },
   off: { bg: C.offBg, fg: C.offFg, border: C.offLine },
   rec: { bg: C.rec, fg: "#ffffff", border: C.rec },
+  blue: { bg: C.side, fg: "#3d6fa8", border: "#3d6fa8", dashed: true },
+  danger: { bg: "#f6dede", fg: C.rec, border: C.rec },
   wait: { bg: C.side, fg: C.ink, border: C.line },
 };
 const sw = (w, extra = "") => `fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${extra}`;
@@ -39,7 +41,7 @@ const SYMBOL = {
 const paint = (svg, color) => svg.replaceAll("currentColor", color);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-function key({ style, symbol, label, big }) {
+function key({ style, symbol, label, big, center }) {
   const st = STYLE[style];
   const lines = label ? label.split("\n") : [];
   const border = st.dashed
@@ -50,18 +52,32 @@ function key({ style, symbol, label, big }) {
     body += `<text x="72" y="${lines.length ? 78 : 86}" font-family="Segoe UI" font-weight="bold" font-size="${big.length > 5 ? 24 : 38}" text-anchor="middle" fill="${st.fg}">${esc(big)}</text>`;
     if (symbol) body += paint(SYMBOL[symbol](72, 34), st.fg);
   } else if (symbol) body += paint(SYMBOL[symbol](72, lines.length > 1 ? 44 : 50), st.fg);
-  const size = lines.length > 1 ? 21 : 23;
-  let y = lines.length > 1 ? 100 : 117;
+  const size = center ? 25 : lines.length > 1 ? 21 : 23;
+  let y = center ? 72 - (lines.length - 1) * 14 + 8 : lines.length > 1 ? 100 : 117;
   for (const l of lines) { body += `<text x="72" y="${y}" font-family="Segoe UI" font-weight="bold" font-size="${size}" text-anchor="middle" fill="${st.fg}">${esc(l)}</text>`; y += 25; }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">` +
     `<rect width="144" height="144" fill="#000"/><rect x="6" y="6" width="132" height="132" rx="18" fill="${st.bg}"/>${border}${body}</svg>`;
 }
 
+const SLOT = { prev: 0, mic: 1, next: 2, undo: 3, skip: 4, ok: 5 };
+/** Text volby v okně rozdělí na řádky po nejvýš 10 znacích (nejvýš 3 řádky). */
+function wrap(t) {
+  const out = []; let cur = "";
+  for (const w of String(t).split(/\s+/)) {
+    if (cur && (cur + " " + w).length > 10) { out.push(cur); cur = w; } else cur = cur ? cur + " " + w : w;
+  }
+  if (cur) out.push(cur);
+  return out.slice(0, 3).map(l => l.slice(0, 11)).join("\n");
+}
 const fmt = sec => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 /** Vzhled jednoho tlačítka podle stavu Fotokroniky (null = Fotokronika neběží → tlačítka v klidovém vzhledu). */
 function look(action, s) {
   const work = s && s.open && s.view === "work", read = s && s.open && s.view === "read";
   const live = s && s.open;
+  if (s && s.open && s.view === "dialog") {
+    const o = (s.opts || [])[SLOT[action]];
+    return o ? { style: o.k === "danger" ? "danger" : o.k === "solid" ? "ok" : "plain", label: wrap(o.t), center: true } : { style: "off", label: "" };
+  }
   const enabled = flag => !live || (s[flag] ?? false);
   switch (action) {
     case "prev": return { style: enabled("prev") && (work || read || !live) ? "plain" : "off", symbol: "prev", label: "Předchozí" };
@@ -70,6 +86,7 @@ function look(action, s) {
     case "skip": return { style: !live || (work && s.skip) ? "skip" : "off", symbol: "skip", label: "Bez\npopisku" };
     case "ok":
       if (work && s.busy) return { style: "ok", big: "Ukládám…", label: "" };
+      if (work && s.nocap && s.ok) return { style: "blue", symbol: "skip", label: s.okLast ? "Bez popisku" : "Další\nbez popisku" };
       return { style: !live || (work && s.ok) ? "ok" : "off", symbol: "ok", label: work && s.okLast ? "Schválit" : "Schválit\na další" };
     case "mic":
       if (work && s.mic === "rec") return { style: "rec", symbol: "dot", big: fmt(s.sec || 0), label: "Zastavit" };

@@ -190,6 +190,10 @@ public sealed class AiService
         (bez „já“ a „my“, věcně, srozumitelně a poutavě, spisovná čeština).
         Pravidla:
         - Vycházej jen z toho, co bylo řečeno. Nevymýšlej žádná fakta, jména, čísla ani místa.
+        - Nic nedoplňuj ani nedomýšlej: každá věta popisku musí mít oporu v diktátu. Krátký diktát = krátký popisek, i jediná věta.
+        - Uvedená délka je jen horní hranice, ne cíl. Popisek nikdy nenatahuj.
+        - Album, datum a sousední popisky slouží jen k orientaci a ke správnému pravopisu. Nepiš je do popisku, pokud je nikdo nezadiktoval.
+        - Nepiš věty o tom, co v diktátu chybí nebo co z něj nevyplývá („bližší popis nevyplývá“ apod.), ani popis toho, co na fotce možná je.
         - Diktát obsahuje přeřeknutí, opakování a opravy („ne počkej, ne Keňa, Tanzanie“) – pochop, jak to bylo myšleno, a použij opravenou verzi.
         - Jména a místa piš podle slovníčku, pokud je uveden.
         - Nadpis je krátké shrnutí (nejvýš 60 znaků, bez tečky na konci).

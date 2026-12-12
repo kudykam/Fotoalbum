@@ -825,7 +825,7 @@ function skipPhoto() {
   // ochrana před omylem: fotka už má popisek
   modal(`<h3>Fotka má popisek</h3><p>Opravdu ho smazat a označit fotku jako „bez popisku“?</p>
     <div class="quote">${esc(text)}</div>
-    <div class="col"><button class="b" data-a="no">Ne, popisek ponechat</button><button class="b danger" data-a="yes">Smazat popisek a pokračovat</button></div>`,
+    <div class="col"><button class="b" data-a="no" data-k="Ne, ponechat">Ne, popisek ponechat</button><button class="b danger" data-a="yes" data-k="Smazat popisek">Smazat popisek a pokračovat</button></div>`,
     async a => {
       if (a !== "yes") return;
       await run(async () => {
@@ -999,7 +999,7 @@ async function locatePhoto() {
   if (!place) { toast("Z fotky se nepodařilo poznat, kde byla vyfocena.", null, 5000); return; }
   modal(`<h3>Kde to asi bylo</h3><p>Podle fotky to vypadá na:</p><div class="quote">${esc(place)}</div>
     <p>Je to jen odhad, může se mýlit.</p>
-    <div class="col"><button class="b solid" data-a="use">Vložit na začátek popisku</button><button class="b" data-a="no">Zavřít</button></div>`,
+    <div class="col"><button class="b solid" data-a="use" data-k="Vložit">Vložit na začátek popisku</button><button class="b" data-a="no" data-k="Zavřít">Zavřít</button></div>`,
     a => {
       if (a !== "use" || S.cur !== p) return;
       const ta = $("ta"), text = ta.value.trim();
@@ -1089,9 +1089,9 @@ function guardLeave() {
     const fix = !!S.fixText;
     modal(`<h3>${fix ? "Úprava ještě nebyla použita" : "Text ještě neprošel korekturou"}</h3>
       <p>${fix ? "Nadiktovaný pokyn k úpravě se zatím nepoužil." : "Chcete z něj nejdřív nechat udělat pěkný popisek?"}</p>
-      <div class="col"><button class="b solid" data-a="ai">${fix ? "Použít úpravu" : "Udělat korekturu"}</button>
-      <button class="b" data-a="leave">${fix ? "Nechat popisek beze změny" : "Ponechat jen ruční text"} a pokračovat</button>
-      <button class="b" data-a="stay">Zůstat u této fotky</button></div>`,
+      <div class="col"><button class="b solid" data-a="ai" data-k="Korektura">${fix ? "Použít úpravu" : "Udělat korekturu"}</button>
+      <button class="b" data-a="leave" data-k="Ponechat">${fix ? "Nechat popisek beze změny" : "Ponechat jen ruční text"} a pokračovat</button>
+      <button class="b" data-a="stay" data-k="Zůstat tady">Zůstat u této fotky</button></div>`,
       async a => {
         if (a === "ai") { await improveCaption(); resolve(false); }
         else if (a === "leave") { S.fixText = ""; resolve(true); }
@@ -1162,9 +1162,9 @@ async function requestClose() {
     modal(`<h3>${n === 1 ? "Označena" : "Označeno"} ${n} ${word} ke smazání</h3>
       <div class="trash">${groups}</div>
       <p>Fotky se přesunou do koše Windows. Odtud je jde ještě obnovit.</p>
-      <div class="col"><button class="b danger" data-a="bin">Přesunout do koše a zavřít</button>
-      <button class="b" data-a="keep">Ponechat fotky a zavřít</button>
-      <button class="b" data-a="back">Zpět do programu</button></div>`,
+      <div class="col"><button class="b danger" data-a="bin" data-k="Do koše">Přesunout do koše a zavřít</button>
+      <button class="b" data-a="keep" data-k="Ponechat">Ponechat fotky a zavřít</button>
+      <button class="b" data-a="back" data-k="Zpět">Zpět do programu</button></div>`,
       a => { if (a === "bin") quit(true); else if (a === "keep") quit(false); });
   } catch (e) { fail(e); }
 }
@@ -1193,11 +1193,15 @@ const COMMANDS = { prev: "prev", mic: "mic", next: "next", undo: "undo", skip: "
 let deckLast = "";
 function deckState() {
   const on = id => !$(id).disabled;
-  const blocked = !!$("modalHost").innerHTML || $("work").hidden || !$("setup").hidden;
-  const st = { open: true, view: blocked ? "other" : S.view === "work" ? "work" : "read" };
-  if (st.view === "work") {
+  const opts = [...$("modalHost").querySelectorAll("[data-a]")].slice(0, 6);
+  const blocked = (!!$("modalHost").innerHTML && !opts.length) || $("work").hidden || !$("setup").hidden;
+  const st = { open: true, view: opts.length ? "dialog" : blocked ? "other" : S.view === "work" ? "work" : "read" };
+  if (st.view === "dialog") {
+    // okno s volbami: volby se objeví na tlačítkách Stream Decku (v pořadí zleva doprava, shora dolů)
+    st.opts = opts.map(b => ({ t: b.dataset.k || b.textContent.trim().split(/\s+/).slice(0, 2).join(" "), k: b.classList.contains("danger") ? "danger" : b.classList.contains("solid") ? "solid" : "" }));
+  } else if (st.view === "work") {
     Object.assign(st, { prev: on("prev"), next: on("next"), undo: on("undo"), skip: on("skip"), ok: on("ok"),
-      okLast: !!S.cur && !neighbour(1), busy: !!(S.busy || S.aiWorking) });
+      okLast: !!S.cur && !neighbour(1), nocap: noCaption(), busy: !!(S.busy || S.aiWorking) });
     st.mic = $("aiRow").hidden ? "none" : R.on ? "rec" : R.pending ? "wait" : on("mic") ? "ready" : "off";
     if (R.on) st.sec = Math.floor((performance.now() - R.started) / 1000);
   } else if (st.view === "read" && typeof B !== "undefined" && B.reader?.album.photos && !B.intro) {
@@ -1214,6 +1218,8 @@ function sendDeck() {
 setInterval(() => { try { sendDeck(); } catch { } }, 400);
 
 function command(name) {
+  const dlg = [...$("modalHost").querySelectorAll("[data-a]")];
+  if (COMMANDS[name] && dlg.length) { dlg[Object.keys(COMMANDS).indexOf(name)]?.click(); return; } // okno s volbami: tlačítko = volba
   if (!COMMANDS[name] || $("modalHost").innerHTML || $("work").hidden || !$("setup").hidden) return;
   closeMenu(); $("folderMenu").hidden = true;
   if (S.view !== "work") {

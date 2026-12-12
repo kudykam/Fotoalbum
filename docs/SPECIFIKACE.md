@@ -310,6 +310,8 @@ Na přání uživatele (12. 12. 2026) má Pracovna tlačítko **Zjistit polohu**
 #### 2.16.5 Čekání na AI a „Další – bez popisku“
 Na přání uživatele (12. 12. 2026): (1) Když AI zrovna přepisuje diktát nebo upravuje text, popisek je **výrazně zašedlý přes celé pole** s velkým nápisem „počkejte“ (u přepisu s uplynulými sekundami) a nejde do něj psát. (2) Když fotka **nemá žádný popisek** (a nic se nediktuje ani nepřepisuje), hlavní tlačítko má **jinou barvu (modrá, čárkovaný okraj) a text „Další – bez popisku“**; kliknutím se fotka označí „bez popisku“ a přejde se dál (stejně jako tlačítko Bez popisku, jde to vrátit tlačítkem Zpět).
 
+Doplnění téhož dne: (3) Když v programu vyskočí **okno s volbami**, volby se objeví na tlačítkách Stream Decku (v pořadí zleva doprava, shora dolů, červeně nebezpečná volba, nepoužitá tlačítka zešedlá) a stisk tlačítka = klik na volbu. (4) **Stream Deck:** tlačítko Schválit je u fotky bez popisku modré s textem „Další bez popisku“. (5) **Korektura nesmí nic domýšlet:** délka popisku je jen horní hranice, album a datum se do popisku nepíšou, dokud je nikdo nezadiktoval, a nepíšou se věty o tom, co v diktátu chybí.
+
 #### 2.16.3 Pořadí etap
 1. Klávesy F13–F18 + profil pro Stream Deck (vyzkoušet se Stream Deck Mobile v telefonu).
 2. Místo z GPS offline: zobrazení v poli popisku, zápis jako nadpis, úprava korektury.
