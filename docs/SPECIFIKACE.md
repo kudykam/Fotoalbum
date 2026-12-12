@@ -257,7 +257,7 @@ Mají přednost před starším textem (2.7, 2.11, 2.12, 2.13), kde se liší.
 - Složka je **Nepopsaná**, pokud alespoň jedna vlastní fotka zůstává prázdná bez označení nebo rozepsaná. Položky označené ke smazání se do stavu nepočítají. Nadřazené složky zůstávají ve stromu kvůli navigaci, pokud některý jejich potomek odpovídá. Přepínač nemění výběr fotek v otevřené složce ani přehled alb ve Čtení.
 
 ### 2.16 Stream Deck Mini a místo pořízení z GPS (návrh 12. 12. 2026, upraveno po připomínkách)
-Týká se **jen Pracovny**. **Vzhled aplikace zůstává** (rozložení 2.10 / 2.14) – nová „dědova“ obrazovka, společné popisování s vnoučaty ani hra se nedělají. Fotky se do AI neposílají (3.4).
+Týká se **jen Pracovny**. **Vzhled aplikace zůstává** (rozložení 2.10 / 2.14) – nová „dědova“ obrazovka, společné popisování s vnoučaty ani hra se nedělají. Fotky se do AI posílají jen po stisku „Zjistit polohu“ (2.16.4, 3.4).
 
 #### 2.16.1 Stream Deck Mini (6 tlačítek, 3 × 2)
 Názvy, ikony a barvy kláves jsou **stejné jako tlačítka v Pracovně** – děda se neučí nic nového.
@@ -287,7 +287,14 @@ Názvy, ikony a barvy kláves jsou **stejné jako tlačítka v Pracovně** – d
 
 **Načítání při startu:** fotky bývají na síťovém disku, takže strom složek i první složka se mohou načítat desítky sekund. Mezitím je v levém panelu „Načítám složky…“ a místo fotky točící se kolečko „Načítám fotky…“.
 
-**Technika – krok 2 (později): vlastní doplněk pro Stream Deck** (Node.js SDK) s **živými tlačítky** – Diktovat svítí červeně s časem nahrávání, Schválit a další ukazuje „12 / 300“, případně náhled fotky. Doplněk komunikuje s aplikací pevným lokálním kanálem (named pipe nebo localhost s klíčem v `%LOCALAPPDATA%\Fotoalbum`), protože dnešní server má náhodný port a jednorázový klíč.
+**Technika – krok 2: doplněk pro Stream Deck s živými tlačítky** (implementováno 12. 12. 2026, `streamdeck/plugin/`, balíček `Fotokronika.streamDeckPlugin`, Node.js 24 bez knihoven):
+- šipka, která už dál nejde (začátek/konec složky), a nedostupná tlačítka (Zpět bez historie, vše při načítání) jsou **zašedlá**;
+- **Diktovat** při nahrávání **zčervená a ukazuje čas** („● 1:15 Zastavit“), stejným tlačítkem se zastaví; při čekání na přepis ukazuje „Přepisuji…“, Schválit při ukládání „Ukládám…“;
+- když Fotokronika neběží, stisk ji spustí;
+- spojení: pojmenovaná roura `Fotokronika-StreamDeck-<uživatel>` jen pro aktuálního uživatele; rozhraní posílá stav přes `chrome.webview.postMessage`, doplněk posílá příkazy (stejné jako F13–F18). Klávesy F13–F18 zůstávají jako záloha (profil „Fotokronika (klávesy)“).
+- Stisk ze Stream Decku během ukládání (síťový disk) se nezahodí, provede se po dokončení (nejvýš 8 s staré).
+
+**Pomalé operace:** server zapisuje požadavky delší než 3 s (nebo čekající ve frontě okna déle než 1,5 s) do `%LOCALAPPDATA%\Fotoalbum\pomale.log` – kvůli síťovému disku a pomalé AI. Při čekání na přepis diktátu se ukazuje, kolik sekund už trvá.
 
 #### 2.16.2 Místo pořízení z GPS (offline, bez AI)
 - Souřadnice čte přibalený ExifTool (`GPSLatitude`, `GPSLongitude`); dnes se GPS nečte, doplnit do čtení metadat.
@@ -296,6 +303,9 @@ Názvy, ikony a barvy kláves jsou **stejné jako tlačítka v Pracovně** – d
 - **Uložení do fotky:** název místa = **nadpis** (Windows „Název“: XMP `dc:title`, `XPTitle`, IPTC `ObjectName`), popisek = **popis** (XMP `dc:description`, IPTC `Caption-Abstract`, EXIF `ImageDescription`, `XPSubject`, `XPComment`, jako dosud 2.7). U fotek s GPS tím nadpis od AI (2.7, 3.4) odpadá; u fotek bez GPS zůstává nadpis od AI jako dosud.
 - **Korektura:** AI dostane název místa jako kontext a **z popisku odstraní zmínku o stejném místě**, pokud ji děda nadiktoval („Tady jsme v Antalyi na pláži…“ → „Večer na pláži…“) – místo je už v nadpisu. Jiná místa (výlet do sousedního města) v popisku zůstávají.
 - Jen u fotek s GPS (telefony ano, fotoaparáty jen některé modely); u ostatních se řádek s místem neukáže.
+
+#### 2.16.4 Zjistit polohu (AI, na vyžádání)
+Na přání uživatele (12. 12. 2026) má Pracovna tlačítko **Zjistit polohu** (vedle Korektury, jen se zadaným klíčem AI). Po stisku se **zmenšený náhled** fotky (1024 px, ne originál) pošle do AI spolu s názvem složky, datem a slovníčkem; AI odhadne místo („hrad Blarney, Cork, Irsko“). Výsledek se ukáže jako odhad a nabídne **Vložit na začátek popisku**; nic se neuloží samo. Když to nejde poznat, aplikace to řekne. Bez stisku tlačítka se fotky do AI neposílají.
 
 #### 2.16.3 Pořadí etap
 1. Klávesy F13–F18 + profil pro Stream Deck (vyzkoušet se Stream Deck Mobile v telefonu).
@@ -342,7 +352,7 @@ Názvy, ikony a barvy kláves jsou **stejné jako tlačítka v Pracovně** – d
 - **Útrata** za AI se sčítá z údajů OpenRouteru a je vidět v nastavení.
 - Do cloudu jde jen zvuk diktátu a text (popisek, název alba, datum, okolní popisky, slovníček) – fotky ne.
 - **Slovníček jmen a míst** (nastavení) se posílá s každým přepisem i korekturou.
-- **Fotky se do AI neposílají** (potvrzeno 12. 12. 2026). Místo pořízení se zjišťuje z GPS **offline** (GeoNames, 2.16.2), nic se neodesílá; ke korektuře jde jen jeho název jako text.
+- **Fotky se do AI neposílají**, s jedinou výjimkou: po stisku **Zjistit polohu** jde zmenšený náhled fotky (2.16.4, přání uživatele 12. 12. 2026). Místo pořízení z GPS se zjišťuje **offline** (GeoNames, 2.16.2), nic se neodesílá; ke korektuře jde jen jeho název jako text.
 - Bez internetu / bez klíče: diktování a korektura nejsou dostupné, ruční psaní funguje dál.
 
 ## 4. Ukládání

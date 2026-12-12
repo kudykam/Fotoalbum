@@ -214,6 +214,31 @@ public sealed class AiService
             {instruction.Trim()}
             """, ct);
 
+    /// <summary>„Zjistit polohu“ (specifikace 2.16.4): odhad místa podle obsahu fotky. Fotka (zmenšená na náhled)
+    /// se posílá do AI jen po výslovném stisku tlačítka. Vrací krátký název místa, nebo prázdný text, když to nejde poznat.</summary>
+    public async Task<string> LocateAsync(byte[] jpeg, CaptionContext ctx, CancellationToken ct = default)
+    {
+        var model = await TextModelAsync(ct);
+        var hint = new StringBuilder();
+        hint.AppendLine($"Album (název složky, často obsahuje zemi nebo místo): {ctx.Album}");
+        if (!string.IsNullOrWhiteSpace(ctx.Date)) hint.AppendLine($"Datum pořízení: {ctx.Date}");
+        if (!string.IsNullOrWhiteSpace(ctx.Glossary)) hint.AppendLine($"Slovníček jmen a míst: {ctx.Glossary.Trim()}");
+        var content = new JsonArray
+        {
+            new JsonObject { ["type"] = "text", ["text"] = $"""
+                Kde byla tato fotografie pořízena? Pozorně si prohlédni stavby, krajinu, nápisy a rostliny.
+                {hint.ToString().TrimEnd()}
+                Odpověz česky jen názvem místa ve tvaru „konkrétní místo, obec nebo oblast, země“ (např. „hrad Blarney, Cork, Irsko“).
+                Když si nejsi jistý konkrétním místem, uveď jen oblast a zemi. Když to opravdu nejde poznat, odpověz jen slovem NEVÍM.
+                Žádné vysvětlování, uvozovky ani tečka na konci.
+                """ },
+            new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = "data:image/jpeg;base64," + Convert.ToBase64String(jpeg) } },
+        };
+        var (text, _) = await ChatAsync(model, null, content, 0, ct);
+        var place = text.Trim().Trim('"', '„', '“', '.').Trim();
+        return place.Length == 0 || place.StartsWith("NEVÍM", StringComparison.OrdinalIgnoreCase) || place.Length > 120 ? "" : place;
+    }
+
     private static string ContextText(CaptionContext c)
     {
         var sb = new StringBuilder();

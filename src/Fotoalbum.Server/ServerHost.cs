@@ -37,6 +37,9 @@ public sealed class RunningServer : IAsyncDisposable
         Token = token;
     }
 
+    /// <summary>Počet právě zpracovávaných požadavků (pro pomale.log).</summary>
+    internal int InFlight;
+
     public WebApplication App { get; }
     /// <summary>Nastavení serveru; některé části (např. aktualizace) jde doplnit až po spuštění.</summary>
     public ServerOptions Options { get; }
@@ -76,10 +79,28 @@ public static class ServerHost
 
     private const string CookieName = "fotoalbum_klic";
 
+    /// <summary>Pomalé požadavky (síťový disk, AI) se zapisují do pomale.log, aby šlo zjistit, co zdržuje.
+    /// „čekal“ = jak dlouho požadavek stál ve frontě v okně aplikace (hlavička X-Odeslano), „běžel“ = zpracování na serveru.</summary>
+    private static void LogSlow(string dataDir, HttpContext ctx, DateTimeOffset started, int inFlight)
+    {
+        try
+        {
+            var ran = (DateTimeOffset.UtcNow - started).TotalMilliseconds;
+            var waited = long.TryParse(ctx.Request.Headers["X-Odeslano"], out var sent)
+                ? (started - DateTimeOffset.FromUnixTimeMilliseconds(sent)).TotalMilliseconds : 0;
+            if (ran < 3000 && waited < 1500) return;
+            var file = Path.Combine(dataDir, "pomale.log");
+            if (File.Exists(file) && new FileInfo(file).Length > 1_000_000) File.Delete(file);
+            File.AppendAllText(file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {ctx.Request.Method} {ctx.Request.Path} čekal {waited / 1000:0.0} s, běžel {ran / 1000:0.0} s, souběžně {inFlight}, stav {ctx.Response.StatusCode}{Environment.NewLine}");
+        }
+        catch (IOException) { }
+    }
+
     public static async Task<RunningServer> StartAsync(ServerOptions options)
     {
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
-        var service = new FotoalbumService(new AppPaths(options.DataDir), options.RecycleBinFactory,
+        var paths = new AppPaths(options.DataDir);
+        var service = new FotoalbumService(paths, options.RecycleBinFactory,
             secrets: options.Secrets, aiHandler: options.AiHandler);
 
         var builder = WebApplication.CreateSlimBuilder();
@@ -105,6 +126,8 @@ public static class ServerHost
                 return;
             }
             ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            var started = DateTimeOffset.UtcNow;
+            var inFlight = Interlocked.Increment(ref running.InFlight);
             try { await next(); }
             catch (Exception e) when (ctx.Request.Path.StartsWithSegments("/api") && !ctx.Response.HasStarted)
             {
@@ -118,6 +141,11 @@ public static class ServerHost
                     _ => 500,
                 };
                 await ctx.Response.WriteAsJsonAsync(new { error = e.Message });
+            }
+            finally
+            {
+                Interlocked.Decrement(ref running.InFlight);
+                LogSlow(paths.DataDir, ctx, started, inFlight);
             }
         });
 
@@ -250,6 +278,13 @@ public static class ServerHost
             if (string.IsNullOrEmpty(r.Audio) || r.Audio.Length > 20_000_000) throw new ArgumentException("Neplatná nahrávka.");
             return Results.Json(new { text = await s.Ai.TranscribeAsync(r.Audio, r.Previous ?? "", ct) });
         });
+        api.MapPost("/ai/locate", async (LocateRequest r, CancellationToken ct) =>
+        {
+            var full = s.Library.Resolve(r.Path ?? "");
+            var thumb = await s.Thumbs.GetAsync(full, 1024, ct); // do AI jde jen zmenšený náhled, ne originál
+            var place = await s.Ai.LocateAsync(await File.ReadAllBytesAsync(thumb, ct), s.ContextFor(r.Path!), ct);
+            return Results.Json(new { place });
+        });
         api.MapPost("/ai/improve", async (ImproveRequest r, CancellationToken ct) =>
         {
             var res = await s.Ai.ImproveAsync(r.Dictation ?? "", s.ContextFor(r.Path), ct);
@@ -281,6 +316,7 @@ public sealed record ChannelRequest(string Channel);
 public sealed record AiSettingsRequest(string? Key, string? TextModel, string? AudioModel, string? Glossary, string? CaptionLength);
 public sealed record TranscribeRequest(string Audio, string? Previous);
 public sealed record ImproveRequest(string Path, string? Dictation);
+public sealed record LocateRequest(string? Path);
 public sealed record FixRequest(string Path, string? Caption, string? Instruction);
 public sealed record SettingsRequest(string? PhotoRoot, string? ExifToolPath, bool? AutoImport, int? TextSize);
 public sealed record FolderKindRequest(string Path, string? Kind, List<string>? Paths = null);

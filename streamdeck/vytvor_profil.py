@@ -116,34 +116,87 @@ def hotkey(vk):
     return {"Coalesce": True, "Hotkeys": [key, empty, empty, empty]}
 
 
-def build(model, out):
+PLUGIN_UUID = "cz.fotokronika.streamdeck"
+PLUGIN_VERSION = "1.0.0.0"
+PLUGIN_DIR = os.path.join(HERE, "plugin", PLUGIN_UUID + ".sdPlugin")
+ACTIONS = ["prev", "mic", "next", "undo", "skip", "ok"]  # pořadí jako KEYS; stejné názvy jako příkazy v GlobalKeys.cs
+TOOLTIPS = ["Předchozí fotka", "Diktovat / zastavit (pak korektura)", "Další fotka", "Vrátit poslední krok",
+            "Fotka bez popisku", "Schválit popisek a další fotka"]
+
+
+def build_plugin(out):
+    """Doplněk s živými tlačítky: obrázky + manifest do plugin/…sdPlugin a balíček .streamDeckPlugin."""
+    imgs = os.path.join(PLUGIN_DIR, "imgs")
+    os.makedirs(imgs, exist_ok=True)
+    actions = []
+    for ((_, _), name, label, _, style), action, tip in zip(KEYS, ACTIONS, TOOLTIPS):
+        img = icon(name, label, style)
+        img.save(os.path.join(imgs, f"{name}@2x.png"))
+        img.resize((72, 72), Image.LANCZOS).save(os.path.join(imgs, f"{name}.png"))
+        img.resize((40, 40), Image.LANCZOS).save(os.path.join(imgs, f"{name}-akce@2x.png"))
+        img.resize((20, 20), Image.LANCZOS).save(os.path.join(imgs, f"{name}-akce.png"))
+        actions.append({
+            "UUID": f"{PLUGIN_UUID}.{action}", "Name": label.replace("\n", " "), "Tooltip": tip,
+            "Icon": f"imgs/{name}-akce", "States": [{"Image": f"imgs/{name}", "ShowTitle": False}],
+            "UserTitleEnabled": False, "SupportedInMultiActions": False, "Controllers": ["Keypad"],
+        })
+    logo = icon("schvalit", "Foto-\nkronika", "mic")
+    for n, px in (("logo", 28), ("logo@2x", 56), ("kategorie", 28), ("kategorie@2x", 56)):
+        logo.resize((px, px), Image.LANCZOS).save(os.path.join(imgs, f"{n}.png"))
+    manifest = {
+        "Name": "Fotokronika", "Version": PLUGIN_VERSION, "Author": "Fotokronika", "UUID": PLUGIN_UUID,
+        "Description": "Živá tlačítka pro Pracovnu Fotokroniky: zašedlá šipka na kraji alba, nahrávání s časem.",
+        "Icon": "imgs/logo", "Category": "Fotokronika", "CategoryIcon": "imgs/kategorie",
+        "CodePath": "plugin.js", "SDKVersion": 2,
+        "Software": {"MinimumVersion": "6.5"},
+        "OS": [{"Platform": "windows", "MinimumVersion": "10"}],
+        "Nodejs": {"Version": "24", "Debug": "disabled"},
+        "Actions": actions,
+    }
+    with open(os.path.join(PLUGIN_DIR, "manifest.json"), "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for base, _, names in os.walk(PLUGIN_DIR):
+            for n in sorted(names):
+                full = os.path.join(base, n)
+                z.write(full, os.path.relpath(full, os.path.dirname(PLUGIN_DIR)).replace(os.sep, "/"))
+    print("Hotovo:", out)
+
+
+def build(model, out, keys=False):
+    """Profil 3 × 2. Výchozí: tlačítka doplňku (živá). keys=True: klávesy F13–F18 (funguje i bez doplňku)."""
     os.makedirs(os.path.join(HERE, "ikony"), exist_ok=True)
-    profile_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "fotokronika/streamdeck/" + model)).upper()
-    page_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "fotokronika/streamdeck/page/" + model))
+    seed = model + ("" if keys else "/plugin")
+    profile_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "fotokronika/streamdeck/" + seed)).upper()
+    page_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "fotokronika/streamdeck/page/" + seed))
     root = f"{profile_id}.sdProfile"
     page = f"{root}/Profiles/{page_id.upper()}"  # formát V3: složka = ID stránky
     actions, files = {}, {}
-    for (col, row), name, label, fkey, style in KEYS:
+    for ((col, row), name, label, fkey, style), action in zip(KEYS, ACTIONS):
         png = io.BytesIO()
         img = icon(name, label, style)
         img.save(png, "PNG")
         img.save(os.path.join(HERE, "ikony", f"{name}.png"))
         files[f"{page}/Images/{name}.png"] = png.getvalue()
-        actions[f"{col},{row}"] = {
-            "ActionID": str(uuid.uuid5(uuid.NAMESPACE_URL, f"fotokronika/{model}/{name}")),
-            "LinkedTitle": True,
-            "Name": "Hotkey",
-            "Plugin": {"Name": "Activate a Key Command", "UUID": "com.elgato.streamdeck.system.hotkey", "Version": "1.0"},
-            "Resources": None,
-            "Settings": hotkey(0x7C + (fkey - 13)),
-            "State": 0,
+        common = {
+            "ActionID": str(uuid.uuid5(uuid.NAMESPACE_URL, f"fotokronika/{seed}/{name}")),
+            "LinkedTitle": True, "Resources": None, "State": 0,
             "States": [{"Image": f"Images/{name}.png", "ShowTitle": False, "Title": label.replace("\n", " ")}],
-            "UUID": "com.elgato.streamdeck.system.hotkey",
         }
+        if not keys:  # vlastní obrázek v profilu by měl přednost před živým obrázkem z doplňku
+            common["States"] = [{"ShowTitle": False}]
+        if keys:
+            actions[f"{col},{row}"] = dict(common, Name="Hotkey", Settings=hotkey(0x7C + (fkey - 13)),
+                Plugin={"Name": "Activate a Key Command", "UUID": "com.elgato.streamdeck.system.hotkey", "Version": "1.0"},
+                UUID="com.elgato.streamdeck.system.hotkey")
+        else:
+            actions[f"{col},{row}"] = dict(common, Name=label.replace("\n", " "), Settings={},
+                Plugin={"Name": "Fotokronika", "UUID": PLUGIN_UUID, "Version": PLUGIN_VERSION},
+                UUID=f"{PLUGIN_UUID}.{action}")
     files[f"{page}/manifest.json"] = json.dumps({"Controllers": [{"Actions": actions, "Type": "Keypad"}], "Icon": "", "Name": ""}, ensure_ascii=False).encode()
     files[f"{root}/manifest.json"] = json.dumps({
         "Device": {"Model": model, "UUID": ""},
-        "Name": "Fotokronika",
+        "Name": "Fotokronika (klávesy)" if keys else "Fotokronika",
         "Pages": {"Current": page_id, "Default": page_id, "Pages": [page_id]},
         "Version": "3.0",
     }, ensure_ascii=False).encode()
@@ -156,6 +209,8 @@ def build(model, out):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=MINI_MODEL, help="kód zařízení Stream Deck (výchozí Stream Deck Mini)")
-    ap.add_argument("--out", help="výstupní soubor .streamDeckProfile")
+    ap.add_argument("--klavesy", action="store_true", help="profil s klávesami F13–F18 místo doplňku (záloha)")
     a = ap.parse_args()
-    build(a.model, a.out or os.path.join(HERE, "Fotokronika.streamDeckProfile" if a.model == MINI_MODEL else f"Fotokronika-{re.sub(r'[^A-Za-z0-9]+', '-', a.model)}.streamDeckProfile"))
+    suffix = ("" if a.model == MINI_MODEL else "-" + re.sub(r"[^A-Za-z0-9]+", "-", a.model)) + ("-klavesy" if a.klavesy else "")
+    build(a.model, os.path.join(HERE, f"Fotokronika{suffix}.streamDeckProfile"), keys=a.klavesy)
+    build_plugin(os.path.join(HERE, "Fotokronika.streamDeckPlugin"))

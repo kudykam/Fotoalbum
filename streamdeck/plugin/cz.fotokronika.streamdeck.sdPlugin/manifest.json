@@ -1,0 +1,129 @@
+{
+  "Name": "Fotokronika",
+  "Version": "1.0.0.0",
+  "Author": "Fotokronika",
+  "UUID": "cz.fotokronika.streamdeck",
+  "Description": "Živá tlačítka pro Pracovnu Fotokroniky: zašedlá šipka na kraji alba, nahrávání s časem.",
+  "Icon": "imgs/logo",
+  "Category": "Fotokronika",
+  "CategoryIcon": "imgs/kategorie",
+  "CodePath": "plugin.js",
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "6.5"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Nodejs": {
+    "Version": "24",
+    "Debug": "disabled"
+  },
+  "Actions": [
+    {
+      "UUID": "cz.fotokronika.streamdeck.prev",
+      "Name": "Předchozí",
+      "Tooltip": "Předchozí fotka",
+      "Icon": "imgs/predchozi-akce",
+      "States": [
+        {
+          "Image": "imgs/predchozi",
+          "ShowTitle": false
+        }
+      ],
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ]
+    },
+    {
+      "UUID": "cz.fotokronika.streamdeck.mic",
+      "Name": "Diktovat",
+      "Tooltip": "Diktovat / zastavit (pak korektura)",
+      "Icon": "imgs/diktovat-akce",
+      "States": [
+        {
+          "Image": "imgs/diktovat",
+          "ShowTitle": false
+        }
+      ],
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ]
+    },
+    {
+      "UUID": "cz.fotokronika.streamdeck.next",
+      "Name": "Další",
+      "Tooltip": "Další fotka",
+      "Icon": "imgs/dalsi-akce",
+      "States": [
+        {
+          "Image": "imgs/dalsi",
+          "ShowTitle": false
+        }
+      ],
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ]
+    },
+    {
+      "UUID": "cz.fotokronika.streamdeck.undo",
+      "Name": "Zpět",
+      "Tooltip": "Vrátit poslední krok",
+      "Icon": "imgs/zpet-akce",
+      "States": [
+        {
+          "Image": "imgs/zpet",
+          "ShowTitle": false
+        }
+      ],
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ]
+    },
+    {
+      "UUID": "cz.fotokronika.streamdeck.skip",
+      "Name": "Bez popisku",
+      "Tooltip": "Fotka bez popisku",
+      "Icon": "imgs/bez-popisku-akce",
+      "States": [
+        {
+          "Image": "imgs/bez-popisku",
+          "ShowTitle": false
+        }
+      ],
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ]
+    },
+    {
+      "UUID": "cz.fotokronika.streamdeck.ok",
+      "Name": "Schválit a další",
+      "Tooltip": "Schválit popisek a další fotka",
+      "Icon": "imgs/schvalit-akce",
+      "States": [
+        {
+          "Image": "imgs/schvalit",
+          "ShowTitle": false
+        }
+      ],
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ]
+    }
+  ]
+}

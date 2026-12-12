@@ -19,7 +19,7 @@ const DRAFT_KEY = "fotoalbum-rozepsano";
 async function api(method, url, body, keepalive, signal) {
   const res = await fetch(url, {
     method, credentials: "same-origin", keepalive: !!keepalive, signal,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers: body ? { "Content-Type": "application/json", "X-Odeslano": String(Date.now()) } : { "X-Odeslano": String(Date.now()) },
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
@@ -534,7 +534,11 @@ async function redo() {
 async function run(fn) {
   S.busy = true; renderButtons();
   try { await fn(); } catch (e) { fail(e); }
-  finally { S.busy = false; renderAll(false); loadTree().catch(() => {}); }
+  finally {
+    S.busy = false; renderAll(false); loadTree().catch(() => {});
+    const qd = S.queued; S.queued = null;
+    if (qd && Date.now() - qd.at < 8000) setTimeout(() => command(qd.name), 0);
+  }
 }
 
 /* ---------- ukládání popisku ---------- */
@@ -740,7 +744,7 @@ function renderCaption(newPhoto) {
   $("fix").hidden = !S.fixText; $("fixT").textContent = S.fixText || "";
   const rb = $("recbar");
   rb.hidden = !(R.on || R.pending);
-  rb.textContent = R.on ? `mluvte, text se objeví po větách${R.pending ? " (přepisuji…)" : ""}` : R.pending ? "Přepisuji poslední větu…" : "";
+  rb.textContent = R.on ? `mluvte, text se objeví po větách${R.pending ? " (přepisuji…)" : ""}` : R.pending ? pendingText() : "";
   $("busyBar").hidden = !S.aiWorking;
   // původní diktát u popisku po korektuře
   const hasRaw = !!(p && p.source === "ai" && p.raw && p.raw !== ta.value);
@@ -783,6 +787,8 @@ function renderButtons() {
   const redoMode = p && p.source === "ai" && !isDirty() && !S.fixText;
   $("aiT").textContent = S.aiWorking ? "Upravuji…" : S.fixText ? "Použít úpravu" : redoMode ? "Upravit znovu" : "Korektura";
   $("ok").disabled = lock || p.status === "del" || S.aiWorking;
+  $("locate").disabled = lock || R.on || S.locating || p.status === "del";
+  $("locateT").textContent = S.locating ? "Hledám místo…" : "Zjistit polohu";
   $("okT").textContent = p && !neighbour(1) ? "Schválit (poslední fotka)" : "Schválit a další fotka";
   $("hint").textContent = folderMetadataLoading ? "Načítám metadata pro úpravy popisků…" : R.on ? "Až domluvíte, stiskněte Zastavit – korektura proběhne sama." : "Text můžete kdykoli psát nebo opravovat přímo v poli.";
   if (R.on) { $("prev").disabled = $("next").disabled = $("skip").disabled = $("undo").disabled = $("redo").disabled = true; }
@@ -904,13 +910,27 @@ function onAudio(d) {
   // úsek se odešle v pauze řeči (nebo nejpozději po 12 s), aby se nedělila slova
   if ((sec >= 3 && now - R.lastVoice > 700) || sec >= 12) flushSegment();
 }
+/** Čekání na přepis: ukáže, jak dlouho už trvá (na pomalém internetu to může být i minuta). */
+let pendTick = null;
+function pendingText() {
+  const sec = Math.round((performance.now() - (R.pendingSince || performance.now())) / 1000);
+  return "Přepisuji poslední větu…" + (sec >= 3 ? ` ${sec} s` : "") + (sec >= 20 ? " – AI odpovídá pomalu, počkejte prosím" : "");
+}
+function watchPending() {
+  if (pendTick) return;
+  R.pendingSince = performance.now();
+  pendTick = setInterval(() => {
+    if (!R.pending) { clearInterval(pendTick); pendTick = null; R.pendingSince = 0; }
+    renderCaption(false);
+  }, 1000);
+}
 function flushSegment() {
   if (!R.len) return;
   const chunks = R.buf, len = R.len, voiced = R.voicedSec >= 0.5, rate = R.ctx.sampleRate, target = R.target, mode = R.mode, receive = R.receive;
   R.buf = []; R.len = 0; R.voicedSec = 0;
   if (!voiced) return; // ticho a šum se neposílají
   const wav = encodeWav(chunks, len, rate);
-  R.pending++; renderCaption(false); renderButtons();
+  R.pending++; watchPending(); renderCaption(false); renderButtons();
   R.queue = R.queue.then(async () => {
     try {
       const prev = receive ? receive.value : mode === "fix" ? (S.fixText || "") : $("ta").value;
@@ -954,6 +974,27 @@ async function approveAndNext() {
     else { await run(commit); toast("Toto byla poslední fotka ve složce."); }
   } finally { S.approving = false; }
   renderAll(false);
+}
+/** Zjistit polohu (specifikace 2.16.4): zmenšená fotka jde do AI jen po stisku tohoto tlačítka. Výsledek se nabídne
+ *  k vložení na začátek popisku; nic se neukládá samo. */
+async function locatePhoto() {
+  const p = S.cur; if (!p || S.busy || S.locating || R.on) return;
+  S.locating = true; renderButtons();
+  let place = "";
+  try { place = (await api("POST", "/api/ai/locate", { path: p.path })).place || ""; }
+  catch (e) { fail(e); return; }
+  finally { S.locating = false; renderButtons(); }
+  if (S.cur !== p) return;
+  if (!place) { toast("Z fotky se nepodařilo poznat, kde byla vyfocena.", null, 5000); return; }
+  modal(`<h3>Kde to asi bylo</h3><p>Podle fotky to vypadá na:</p><div class="quote">${esc(place)}</div>
+    <p>Je to jen odhad, může se mýlit.</p>
+    <div class="col"><button class="b solid" data-a="use">Vložit na začátek popisku</button><button class="b" data-a="no">Zavřít</button></div>`,
+    a => {
+      if (a !== "use" || S.cur !== p) return;
+      const ta = $("ta"), text = ta.value.trim();
+      ta.value = place + (text ? ". " + text : "");
+      draftSave(p.path, ta.value); renderCaption(false); renderButtons();
+    });
 }
 /** Pojistka: přepis, který jen opakuje konec už napsaného textu, se nepřidá. */
 function isRepeat(text, prev) {
@@ -1052,7 +1093,7 @@ function guardLeave() {
 function aiSection() {
   const a = S.ai || {};
   return `<h2>Diktování a korektura (AI přes OpenRouter)</h2>
-    <p>Klíč se ukládá šifrovaně jen v tomto počítači. Do cloudu jde jen zvuk diktátu a text, nikdy fotky.</p>
+    <p>Klíč se ukládá šifrovaně jen v tomto počítači. Do cloudu jde jen zvuk diktátu a text. Fotka (jen zmenšený náhled) jen po stisku „Zjistit polohu“.</p>
     <label>Klíč OpenRouter <input type="text" id="aiKey" autocomplete="off" placeholder="${a.hasKey ? "zadán (" + esc(a.keyHint || "") + ") – nový klíč přepíše starý" : "sk-or-…"}"></label>
     <div class="row"><button class="b small solid" id="aiKeySave">Uložit klíč</button>${a.hasKey ? `<button class="b small" id="aiKeyDel">Odebrat klíč</button>` : ""}</div>
     <label>Model pro korekturu <select id="aiText"><option value="">Výchozí (${esc(a.defaultTextModel || "")})</option></select></label>
@@ -1137,6 +1178,30 @@ async function openSettings() {
 /** Příkazy z kláves F13–F18 (Stream Deck, specifikace 2.16.1). Chovají se přesně jako stisk tlačítka na obrazovce,
  *  fungují i při kurzoru v poli popisku. Zakázané tlačítko nic neudělá. */
 const COMMANDS = { prev: "prev", mic: "mic", next: "next", undo: "undo", skip: "skip", ok: "ok" };
+/** Stav tlačítek pro doplněk Stream Decku (živá tlačítka): co je zašedlé, nahrávání s časem. Posílá se jen změna. */
+let deckLast = "";
+function deckState() {
+  const on = id => !$(id).disabled;
+  const blocked = !!$("modalHost").innerHTML || $("work").hidden || !$("setup").hidden;
+  const st = { open: true, view: blocked ? "other" : S.view === "work" ? "work" : "read" };
+  if (st.view === "work") {
+    Object.assign(st, { prev: on("prev"), next: on("next"), undo: on("undo"), skip: on("skip"), ok: on("ok"),
+      okLast: !!S.cur && !neighbour(1), busy: !!(S.busy || S.aiWorking) });
+    st.mic = $("aiRow").hidden ? "none" : R.on ? "rec" : R.pending ? "wait" : on("mic") ? "ready" : "off";
+    if (R.on) st.sec = Math.floor((performance.now() - R.started) / 1000);
+  } else if (st.view === "read" && typeof B !== "undefined" && B.reader?.album.photos && !B.intro) {
+    const photos = readerPhotos(), i = photos.findIndex(ph => ph.path === B.reader.photoPath);
+    Object.assign(st, { prev: i > -1, next: i < photos.length - 1 });
+  }
+  return JSON.stringify(st);
+}
+function sendDeck() {
+  if (!window.chrome?.webview) return;
+  const s = deckState();
+  if (s !== deckLast) { deckLast = s; window.chrome.webview.postMessage(s); }
+}
+setInterval(() => { try { sendDeck(); } catch { } }, 400);
+
 function command(name) {
   if (!COMMANDS[name] || $("modalHost").innerHTML || $("work").hidden || !$("setup").hidden) return;
   closeMenu(); $("folderMenu").hidden = true;
@@ -1147,7 +1212,8 @@ function command(name) {
   }
   if (name === "mic" && $("aiRow").hidden) { toast("Diktování není zapnuté – chybí klíč AI v nastavení."); return; }
   const button = $(COMMANDS[name]);
-  if (button.disabled) return;
+  // během ukládání (síťový disk) je tlačítko chvíli zamčené – stisk se nezahodí, provede se hned po dokončení
+  if (button.disabled) { if (S.busy || S.aiWorking) S.queued = { name, at: Date.now() }; return; }
   button.click();
 }
 window.fotoalbum = {
@@ -1163,6 +1229,7 @@ $("prev").onclick = $("pL").onclick = () => step(-1);
 $("next").onclick = $("pR").onclick = () => step(1);
 $("skip").onclick = skipPhoto;
 $("mic").onclick = toggleDictation;
+$("locate").onclick = locatePhoto;
 $("ok").onclick = approveOrCorrect;
 $("ai").onclick = async () => { if (R.on) await recStop(); if (R.pending) await R.queue; if ($("ta").value.trim() || S.fixText) improveCaption(); };
 $("rawBtn").onclick = () => { S.showRaw = !S.showRaw; renderCaption(false); };

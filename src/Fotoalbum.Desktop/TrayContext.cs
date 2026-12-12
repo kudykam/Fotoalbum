@@ -25,6 +25,7 @@ internal sealed class TrayContext : ApplicationContext
     private Updater? _updater;
     private MainForm? _window;
     private GlobalKeys? _keys;
+    private StreamDeckPipe? _deck;
     private bool _importBusy;
     private bool _exitAfterWindowCloses;
     private bool _shutDown;
@@ -55,6 +56,7 @@ internal sealed class TrayContext : ApplicationContext
 
         // Stream Deck (F13–F18): stisk otevře / přenese dopředu okno a provede akci jako tlačítko na obrazovce
         try { _keys = new GlobalKeys(OnStreamDeckKey); } catch (Exception e) { Log.Error(e); }
+        try { _deck = new StreamDeckPipe(OnStreamDeckKey, _ui); } catch (Exception e) { Log.Error(e); }
 
         // Fotoalbum se samo zařadí mezi programy spouštěné s Windows (aby fungovalo kopírování z karty);
         // když to uživatel v menu vypne, už se to znovu nezapne.
@@ -117,9 +119,11 @@ internal sealed class TrayContext : ApplicationContext
             return;
         }
         _window = new MainForm(_server);
+        _window.DeckState += json => _deck?.SendState(json);
         _window.FormClosed += (_, _) =>
         {
             _window = null;
+            _deck?.SendState("{\"open\":false}");
             if (_exitAfterWindowCloses) FinishExit();
             else if (_updater?.ApplyIfReady(Shutdown) == true) { /* program se aktualizuje a sám znovu spustí u hodin */ }
             else _tray.ShowBalloonTip(4000, "Fotokronika", "Vše je uloženo. Fotokronika dál hlídá kartu z fotoaparátu – ikona je tady u hodin.", ToolTipIcon.Info);
@@ -151,6 +155,7 @@ internal sealed class TrayContext : ApplicationContext
         if (_shutDown) return;
         _shutDown = true;
         try { _keys?.Dispose(); _keys = null; } catch (Exception e) { Log.Error(e); }
+        try { _deck?.Dispose(); _deck = null; } catch (Exception e) { Log.Error(e); }
         try { _server?.Service.Shutdown(); } catch (Exception e) { Log.Error(e); }
     }
 

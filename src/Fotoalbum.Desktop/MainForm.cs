@@ -18,6 +18,9 @@ internal sealed class MainForm : Form
     private bool _loaded;
     private bool _settingsPending;
 
+    /// <summary>Stav tlačítek pro Stream Deck (JSON), který posílá rozhraní přes chrome.webview.postMessage.</summary>
+    public event Action<string>? DeckState;
+
     public MainForm(RunningServer server)
     {
         _server = server;
@@ -51,6 +54,13 @@ internal sealed class MainForm : Form
             };
             // „Celá obrazovka“ ve čtení: roztáhnout celé okno přes obrazovku (bez rámečku a hlavního panelu)
             core.ContainsFullScreenElementChanged += (_, _) => SetFullScreen(core.ContainsFullScreenElement);
+            core.WebMessageReceived += (_, a) =>
+            {
+                if (!a.Source.StartsWith(_server.BaseUrl, StringComparison.OrdinalIgnoreCase)) return;
+                string? msg = null;
+                try { msg = a.TryGetWebMessageAsString(); } catch (ArgumentException) { }
+                if (msg is { Length: < 2000 } && msg.StartsWith('{')) DeckState?.Invoke(msg);
+            };
             core.NavigationStarting += (_, a) =>
             {
                 if (!a.Uri.StartsWith(_server.BaseUrl, StringComparison.OrdinalIgnoreCase)) a.Cancel = true;
