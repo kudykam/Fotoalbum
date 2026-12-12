@@ -82,7 +82,9 @@ function look(action, s) {
   const enabled = flag => !live || (s[flag] ?? false);
   switch (action) {
     case "prev": return { style: enabled("prev") && (work || read || !live) ? "plain" : "off", symbol: "prev", label: "Předchozí" };
-    case "next": return { style: enabled("next") && (work || read || !live) ? "plain" : "off", symbol: "next", label: "Další" };
+    case "next":
+      if (work && s.nocap && s.skip) return { style: "blue", symbol: "next", label: s.okLast ? "Bez popisku" : "Další\nbez popisku" };
+      return { style: enabled("next") && (work || read || !live) ? "plain" : "off", symbol: "next", label: "Další" };
     case "undo": return { style: !live || (work && s.undo) ? "plain" : "off", symbol: "undo", label: "Zpět" };
     case "skip":
       if (work && s.ai) return s.ai.t === "Upravuji…" ? { style: "wait", big: "Upravuji…", label: "" }
@@ -90,7 +92,6 @@ function look(action, s) {
       return { style: !live || (work && s.skip) ? "skip" : "off", symbol: "skip", label: "Bez\npopisku" };
     case "ok":
       if (work && s.busy) return { style: "ok", big: "Ukládám…", label: "" };
-      if (work && s.nocap && s.ok) return { style: "blue", symbol: "skip", label: s.okLast ? "Bez popisku" : "Další\nbez popisku" };
       return { style: !live || (work && s.ok) ? "ok" : "off", symbol: "ok", label: work && s.okLast ? "Schválit" : "Schválit\na další" };
     case "mic":
       if (work && s.mic === "rec") return { style: "rec", symbol: "dot", big: fmt(s.sec || 0), label: "Zastavit" };

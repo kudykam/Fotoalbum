@@ -1217,11 +1217,27 @@ setInterval(() => { try { sendDeck(); } catch { } }, 400);
 /** Dvě volby v okně jsou na Stream Decku pod sebou (prostřední sloupec), jinak v pořadí tlačítek. */
 const dlgSlots = n => n === 2 ? [1, 4] : [0, 1, 2, 3, 4, 5];
 const dlgIndex = (n, slot) => dlgSlots(n).indexOf(slot);
+function dictateAsk() {
+  modal(`<h3>Fotka už má popisek</h3><p>Co s ním chcete udělat?</p>
+    <div class="quote">${esc($("ta").value.trim())}</div>
+    <div class="col"><button class="b" data-a="over" data-k="Přepsat">Přepsat – nadiktovat znovu od začátku</button>
+    <button class="b solid" data-a="edit" data-k="Upravit">Upravit – nadiktovat, co změnit nebo doplnit</button>
+    <button class="b" data-a="keep" data-k="Ponechat">Ponechat popisek tak, jak je</button></div>`,
+    async a => {
+      if (a === "keep") return;
+      if (a === "over") { const ta = $("ta"); ta.value = ""; draftSave(S.cur.path, ""); S.fixText = ""; renderCaption(false); renderButtons(); }
+      await recStart();
+    });
+}
 function command(name) {
   const dlg = [...$("modalHost").querySelectorAll("[data-a]")];
   if (COMMANDS[name] && dlg.length) { dlg[dlgIndex(dlg.length, Object.keys(COMMANDS).indexOf(name))]?.click(); return; } // okno s volbami: tlačítko = volba
   if (!COMMANDS[name] || $("modalHost").innerHTML || $("work").hidden || !$("setup").hidden) return;
   closeMenu(); $("folderMenu").hidden = true;
+  // fotka bez popisku: tlačítko Další na Stream Decku označí fotku „bez popisku“ a přejde dál (nenahrazuje se jiné tlačítko, jen Další)
+  if (name === "next" && S.view === "work" && noCaption() && !$("skip").disabled) { skipPhoto(); return; }
+  // Diktovat na fotce, která už popisek má: nejdřív se zeptat (přepsat / upravit / ponechat)
+  if (name === "mic" && S.view === "work" && !R.on && !$("mic").disabled && $("ta").value.trim() && !$("aiRow").hidden) { dictateAsk(); return; }
   if (name === "skip" && S.view === "work" && deckAiOn()) { if (!$("ai").disabled) $("ai").click(); return; }
   if (S.view !== "work") {
     // Čtení: jen listování

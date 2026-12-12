@@ -314,6 +314,8 @@ Doplnění téhož dne: (3) Když v programu vyskočí **okno s volbami**, volby
 
 Změna téhož dne (nahrazuje „korektura proběhne sama“ z 2.16.1): (6) **Diktovat jen přepisuje.** Slova se do pole vkládají co nejrychleji (úseky řeči se přepisují souběžně, dělí se už po krátké pauze). Nahrávání lze zastavit a spustit znovu pro doplnění textu; **korekturu AI dělá až tlačítko Korektura**. Na Stream Decku má Korekturu tlačítko „Bez popisku“, jakmile má fotka text (u prázdné fotky zůstává Bez popisku). (7) **Dvě volby v okně jsou na Stream Decku pod sebou** (prostřední sloupec).
 
+Upřesnění téhož dne: (8) „Další – bez popisku“ na Stream Decku **nahrazuje tlačítko Další** (modré, čárkované), ne Schválit; nepřibývá žádné další tlačítko. (9) **Diktovat na fotce, která už popisek má** (Stream Deck): okno „Fotka už má popisek“ s volbami **Přepsat** (začne se od prázdného pole) / **Upravit** (diktuje se změna nebo doplnění) / **Ponechat** (nic se nestane).
+
 #### 2.16.3 Pořadí etap
 1. Klávesy F13–F18 + profil pro Stream Deck (vyzkoušet se Stream Deck Mobile v telefonu).
 2. Místo z GPS offline: zobrazení v poli popisku, zápis jako nadpis, úprava korektury.
