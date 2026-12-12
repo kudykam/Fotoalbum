@@ -114,14 +114,18 @@ public sealed class PhotoLibrary
         {
             foreach (var f in Directory.EnumerateFiles(dir))
                 if (IsPhotoFile(f)) node.PhotoPaths.Add(ToRelative(f));
-            foreach (var d in Directory.EnumerateDirectories(dir).Order(StringComparer.CurrentCultureIgnoreCase))
+            var dirs = Directory.EnumerateDirectories(dir).Order(StringComparer.CurrentCultureIgnoreCase)
+                .Where(d => !IsIgnoredDir(Path.GetFileName(d))).ToList();
+            // na síťovém disku trvá každé čtení složky desítky ms až stovky ms – podsložky se čtou souběžně
+            var children = new FolderNode[dirs.Count];
+            Parallel.For(0, dirs.Count, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, i =>
             {
-                var name = Path.GetFileName(d);
-                if (IsIgnoredDir(name)) continue;
-                var child = new FolderNode(ToRelative(d), name);
-                Fill(child, d, ct);
+                var child = new FolderNode(ToRelative(dirs[i]), Path.GetFileName(dirs[i]));
+                Fill(child, dirs[i], ct);
+                children[i] = child;
+            });
+            foreach (var child in children)
                 if (child.TotalPhotos > 0) node.Children.Add(child);
-            }
         }
         catch (UnauthorizedAccessException) { /* nepřístupná složka se přeskočí */ }
         catch (IOException) { }

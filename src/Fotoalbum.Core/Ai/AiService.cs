@@ -31,10 +31,10 @@ public sealed class FileSecretStore(string dir) : ISecretStore
     }
 }
 
-public sealed record AiModel(string Id, string Name, bool Audio, double? PromptPricePerM, double? CompletionPricePerM);
+public sealed record AiModel(string Id, string Name, bool Audio, double? PromptPricePerM, double? CompletionPricePerM, double? AudioPricePerM = null);
 
 /// <summary>Kontext pro korekturu: co AI o fotce smí vědět (žádná fotka, jen text).</summary>
-public sealed record CaptionContext(string Album, string? Date, IReadOnlyList<string> NeighbourCaptions, string Glossary, string Length);
+public sealed record CaptionContext(string Album, string? Date, IReadOnlyList<string> NeighbourCaptions, string Glossary, string Length, string? Title = null);
 
 public sealed record SearchIntent(string[]? Terms, DateOnly? From, DateOnly? To);
 public sealed record ImproveResult(string Caption, string Title, double CostUsd);
@@ -51,18 +51,20 @@ public sealed class AiService
     public const string DefaultTextModel = "anthropic/claude-haiku-5.5";
     /// <summary>Preferované modely pro přepis češtiny (první dostupný se použije, dokud správce nevybere jiný).</summary>
     public static readonly string[] PreferredAudioModels =
-        ["google/gemini-2.5-flash", "google/gemini-flash-latest", "openai/gpt-4o-audio-preview"];
+        ["google/gemini-3.5-flash-lite", "google/gemini-2.5-flash-lite", "google/gemini-3.1-flash-lite", "google/gemini-2.5-flash", "openai/gpt-audio-mini"];
 
     private static readonly Uri BaseUri = new("https://openrouter.ai/api/v1/");
     private readonly HttpClient _http;
     private readonly ISecretStore _secrets;
     private readonly Func<AppSettings> _settings;
     private readonly Action<double> _addCost;
+    private readonly Action<string, string, double>? _onUsage; // druh, model, cena
     private List<AiModel>? _models;
     private DateTime _modelsAt;
 
-    public AiService(HttpClient http, ISecretStore secrets, Func<AppSettings> settings, Action<double> addCost)
+    public AiService(HttpClient http, ISecretStore secrets, Func<AppSettings> settings, Action<double> addCost, Action<string, string, double>? onUsage = null)
     {
+        _onUsage = onUsage;
         _http = http;
         _secrets = secrets;
         _settings = settings;
@@ -95,7 +97,7 @@ public sealed class AiService
             if (id is null) continue;
             var inputs = m["architecture"]?["input_modalities"]?.AsArray().Select(x => x?.GetValue<string>()).ToList() ?? [];
             list.Add(new AiModel(id, m["name"]?.GetValue<string>() ?? id, inputs.Contains("audio"),
-                PricePerM(m["pricing"]?["prompt"]), PricePerM(m["pricing"]?["completion"])));
+                PricePerM(m["pricing"]?["prompt"]), PricePerM(m["pricing"]?["completion"]), PricePerM(m["pricing"]?["audio"])));
         }
         _models = list;
         _modelsAt = DateTime.UtcNow;
@@ -135,7 +137,10 @@ public sealed class AiService
     // ---------- přepis řeči ----------
 
     /// <summary>Přepíše úsek diktátu (WAV, base64). <paramref name="previousText"/> pomáhá navázat na předchozí větu.</summary>
-    public async Task<string> TranscribeAsync(string wavBase64, string previousText, CancellationToken ct = default)
+    public async Task<string> TranscribeAsync(string wavBase64, string previousText, CancellationToken ct = default) =>
+        (await TranscribeWithCostAsync(wavBase64, previousText, ct)).Text;
+
+    public async Task<(string Text, double Cost)> TranscribeWithCostAsync(string wavBase64, string previousText, CancellationToken ct = default)
     {
         var glossary = _settings().Glossary?.Trim();
         var instruction = """
@@ -153,9 +158,9 @@ public sealed class AiService
             new JsonObject { ["type"] = "input_audio", ["input_audio"] = new JsonObject { ["data"] = wavBase64, ["format"] = "wav" } },
         };
         var model = await AudioModelAsync(ct);
-        var (text, _) = await ChatAsync(model, null, content, 0, ct);
+        var (text, cost) = await ChatAsync("prepis", model, null, content, 0, ct);
         var clean = CleanTranscript(text);
-        return IsRepeat(clean, previousText) ? "" : clean;
+        return (IsRepeat(clean, previousText) ? "" : clean, cost);
     }
 
     /// <summary>Přepis jen zopakoval to, co už v textu je (typicky u ticha nebo šumu) → zahodit.</summary>
@@ -193,6 +198,7 @@ public sealed class AiService
         - Nic nedoplňuj ani nedomýšlej: každá věta popisku musí mít oporu v diktátu. Krátký diktát = krátký popisek, i jediná věta.
         - Uvedená délka je jen horní hranice, ne cíl. Popisek nikdy nenatahuj.
         - Album, datum a sousední popisky slouží jen k orientaci a ke správnému pravopisu. Nepiš je do popisku, pokud je nikdo nezadiktoval.
+        - Je-li uveden nadpis fotky a obsahuje místo, popisek toto místo neopakuj (ani jeho název, ani „zde“, „na tomto místě“). Nadpis v takovém případě v odpovědi ponech beze změny.
         - Nepiš věty o tom, co v diktátu chybí nebo co z něj nevyplývá („bližší popis nevyplývá“ apod.), ani popis toho, co na fotce možná je.
         - Diktát obsahuje přeřeknutí, opakování a opravy („ne počkej, ne Keňa, Tanzanie“) – pochop, jak to bylo myšleno, a použij opravenou verzi.
         - Jména a místa piš podle slovníčku, pokud je uveden.
@@ -201,7 +207,7 @@ public sealed class AiService
         """;
 
     public Task<ImproveResult> ImproveAsync(string dictation, CaptionContext ctx, CancellationToken ct = default) =>
-        EditAsync($"""
+        EditAsync("korektura", $"""
             Z tohoto diktátu vytvoř popisek fotografie.
             {ContextText(ctx)}
             Diktát:
@@ -209,7 +215,7 @@ public sealed class AiService
             """, ct);
 
     public Task<ImproveResult> FixAsync(string currentCaption, string instruction, CaptionContext ctx, CancellationToken ct = default) =>
-        EditAsync($"""
+        EditAsync("uprava", $"""
             Uprav existující popisek podle hlasového pokynu. Změň jen to, co pokyn žádá, zbytek ponech.
             {ContextText(ctx)}
             Současný popisek:
@@ -220,27 +226,46 @@ public sealed class AiService
 
     /// <summary>„Zjistit polohu“ (specifikace 2.16.4): odhad místa podle obsahu fotky. Fotka (zmenšená na náhled)
     /// se posílá do AI jen po výslovném stisku tlačítka. Vrací krátký název místa, nebo prázdný text, když to nejde poznat.</summary>
-    public async Task<string> LocateAsync(byte[] jpeg, CaptionContext ctx, CancellationToken ct = default)
+    public async Task<(List<(string Place, int Percent)> Places, double Cost)> LocateAsync(byte[] jpeg, CaptionContext ctx, IReadOnlyList<string>? knownPlaces = null, CancellationToken ct = default)
     {
         var model = await TextModelAsync(ct);
         var hint = new StringBuilder();
         hint.AppendLine($"Album (název složky, často obsahuje zemi nebo místo): {ctx.Album}");
         if (!string.IsNullOrWhiteSpace(ctx.Date)) hint.AppendLine($"Datum pořízení: {ctx.Date}");
         if (!string.IsNullOrWhiteSpace(ctx.Glossary)) hint.AppendLine($"Slovníček jmen a míst: {ctx.Glossary.Trim()}");
+        if (knownPlaces is { Count: > 0 })
+            hint.AppendLine("Místa už určená u okolních fotek téže cesty (fotka je pravděpodobně poblíž, ve stejném městě nebo státě; použij jen k upřesnění a nepřebírej, pokud to nesedí s obsahem fotky): " + string.Join(" | ", knownPlaces));
         var content = new JsonArray
         {
-            new JsonObject { ["type"] = "text", ["text"] = $"""
+            new JsonObject { ["type"] = "text", ["text"] = $$"""
                 Kde byla tato fotografie pořízena? Pozorně si prohlédni stavby, krajinu, nápisy a rostliny.
-                {hint.ToString().TrimEnd()}
-                Odpověz česky jen názvem místa ve tvaru „konkrétní místo, obec nebo oblast, země“ (např. „hrad Blarney, Cork, Irsko“).
-                Když si nejsi jistý konkrétním místem, uveď jen oblast a zemi. Když to opravdu nejde poznat, odpověz jen slovem NEVÍM.
-                Žádné vysvětlování, uvozovky ani tečka na konci.
+                {{hint.ToString().TrimEnd()}}
+                Odpověz jen JSON polem nejvýše tří nejpravděpodobnějších variant, od nejpravděpodobnější, ve tvaru
+                [{"misto":"konkrétní místo, obec nebo oblast, země","procent":85}]
+                Místo piš česky (např. „hrad Blarney, Cork, Irsko“). "procent" je tvoje poctivá jistota 0–100, součet variant nepřesáhne 100.
+                Když si nejsi jistý konkrétním místem, uveď jen oblast a zemi. Když to opravdu nejde poznat, odpověz [].
+                Žádný další text ani vysvětlování.
                 """ },
             new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = "data:image/jpeg;base64," + Convert.ToBase64String(jpeg) } },
         };
-        var (text, _) = await ChatAsync(model, null, content, 0, ct);
-        var place = text.Trim().Trim('"', '„', '“', '.').Trim();
-        return place.Length == 0 || place.StartsWith("NEVÍM", StringComparison.OrdinalIgnoreCase) || place.Length > 120 ? "" : place;
+        var (text, cost) = await ChatAsync("poloha", model, null, content, 0, ct);
+        var list = new List<(string, int)>();
+        try
+        {
+            var i = text.IndexOf('['); var j = text.LastIndexOf(']');
+            if (i >= 0 && j > i && System.Text.Json.Nodes.JsonNode.Parse(text[i..(j + 1)]) is JsonArray arr)
+                foreach (var n in arr)
+                {
+                    var place = (n?["misto"]?.GetValue<string>() ?? "").Trim().Trim('"', '„', '“', '.').Trim();
+                    var pct = n?["procent"] is { } pv ? (int)Math.Round(pv.GetValue<double>()) : 0;
+                    if (place.Length is > 0 and <= 120 && !place.StartsWith("NEVÍM", StringComparison.OrdinalIgnoreCase))
+                        list.Add((place, Math.Clamp(pct, 0, 100)));
+                }
+        }
+        catch { /* nečitelná odpověď = žádná varianta */ }
+        list = list.OrderByDescending(x => x.Item2).Take(3).ToList();
+        if (list.Count > 0 && list[0].Item2 >= 85) list = list.Take(1).ToList(); // jistá odpověď: jen jedna
+        return (list, cost);
     }
 
     private static string ContextText(CaptionContext c)
@@ -249,6 +274,7 @@ public sealed class AiService
         sb.AppendLine($"Délka popisku: {c.Length switch { "kratky" => "jedna věta", "delsi" => "3–5 vět", _ => "1–3 věty" }}.");
         sb.AppendLine($"Album: {c.Album}");
         if (!string.IsNullOrWhiteSpace(c.Date)) sb.AppendLine($"Datum pořízení: {c.Date}");
+        if (!string.IsNullOrWhiteSpace(c.Title)) sb.AppendLine($"Nadpis fotky (již zapsaný): {c.Title.Trim()}");
         if (!string.IsNullOrWhiteSpace(c.Glossary)) sb.AppendLine($"Slovníček jmen a míst: {c.Glossary.Trim()}");
         if (c.NeighbourCaptions.Count > 0)
             sb.AppendLine("Popisky sousedních fotek (jen pro návaznost, neopakuj je): " + string.Join(" | ", c.NeighbourCaptions.Select(x => Tail(x, 300))));
@@ -265,7 +291,7 @@ public sealed class AiService
             Vrať pouze JSON: {"terms":["safari","Keňa","západ slunce"],"from":null,"to":null}.
             Hranice mají formát YYYY-MM-DD. Vynech obecné výrazy jako fotka, ukaž mi a kde.
             """;
-        var (text, _) = await ChatAsync(model, rules,
+        var (text, _) = await ChatAsync("hledani", model, rules,
             new JsonArray { new JsonObject { ["type"] = "text", ["text"] = $"Dnes: {today:yyyy-MM-dd}\nDotaz: {query}" } }, 0, ct);
         var start = text.IndexOf('{');
         var end = text.LastIndexOf('}');
@@ -278,10 +304,10 @@ public sealed class AiService
         catch (JsonException) { return null; }
     }
 
-    private async Task<ImproveResult> EditAsync(string userText, CancellationToken ct)
+    private async Task<ImproveResult> EditAsync(string kind, string userText, CancellationToken ct)
     {
         var model = await TextModelAsync(ct);
-        var (text, cost) = await ChatAsync(model, EditorRules, new JsonArray { new JsonObject { ["type"] = "text", ["text"] = userText } }, 0.3, ct);
+        var (text, cost) = await ChatAsync(kind, model, EditorRules, new JsonArray { new JsonObject { ["type"] = "text", ["text"] = userText } }, 0.3, ct);
         var (caption, title) = ParseEditorAnswer(text);
         if (caption.Length == 0) throw new AiException("AI nevrátila žádný popisek. Zkuste to prosím znovu.");
         return new ImproveResult(caption, title, cost);
@@ -310,7 +336,7 @@ public sealed class AiService
 
     // ---------- volání OpenRouteru ----------
 
-    private async Task<(string Text, double Cost)> ChatAsync(string model, string? system, JsonArray userContent, double temperature, CancellationToken ct)
+    private async Task<(string Text, double Cost)> ChatAsync(string kind, string model, string? system, JsonArray userContent, double temperature, CancellationToken ct)
     {
         var key = _secrets.Get(KeyName);
         if (string.IsNullOrWhiteSpace(key)) throw new AiException("Není zadaný klíč OpenRouter (nastavení správce, Ctrl+Alt+S).");
@@ -353,9 +379,29 @@ public sealed class AiService
             var text = ExtractText(root["choices"]?[0]?["message"]?["content"]);
             var cost = root["usage"]?["cost"] is JsonNode c && double.TryParse(c.ToString(), System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
-            if (cost > 0) _addCost(cost);
+            if (cost > 0) { _addCost(cost); _onUsage?.Invoke(kind, model, cost); }
+            if (kind == "prepis" && string.IsNullOrWhiteSpace(text)) LogEmpty(model, json);
             return (text, cost);
         }
+    }
+
+    /// <summary>Prázdný přepis: do souboru se uloží odpověď AI (bez zvuku), aby šlo zjistit proč.</summary>
+    private static void LogEmpty(string model, string json)
+    {
+        try
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fotoalbum");
+            Directory.CreateDirectory(dir);
+            File.AppendAllText(Path.Combine(dir, "ai-prazdny.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {model} {Tail(json, 1500)}{Environment.NewLine}");
+        }
+        catch { }
+    }
+
+    /// <summary>Modely, které se právě používají (výchozí nebo vybrané správcem).</summary>
+    public async Task<(string Text, string Audio)> ActiveModelsAsync(CancellationToken ct = default)
+    {
+        string a; try { a = await AudioModelAsync(ct); } catch { a = ""; }
+        return (await TextModelAsync(ct), a);
     }
 
     private static string ExtractText(JsonNode? content) => content switch

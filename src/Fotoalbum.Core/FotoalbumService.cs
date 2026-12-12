@@ -13,7 +13,7 @@ public sealed record FolderDto(string Path, string Name, string Kind, bool KindI
 public sealed record FolderCompletionDto(string Batch, List<string> Paths, List<PhotoDto>? Photos);
 
 public sealed record PhotoDto(string Path, string Name, string? Date, string Status, string Caption, bool IsDraft,
-    int Rotation, bool Vacation, string? Title, bool WritePending, string? WriteError, string Source, string? Raw);
+    int Rotation, bool Vacation, string? Title, bool WritePending, string? WriteError, string Source, string? Raw, bool PlaceKnown = false);
 
 public sealed record FolderPhotosDto(string Folder, string? LastPhoto, List<PhotoDto> Photos);
 
@@ -66,7 +66,8 @@ public sealed class FotoalbumService : IDisposable
         _paths = paths;
         _settings = new SettingsStore(paths);
         Ai = new AiService(aiHandler is null ? new HttpClient() : new HttpClient(aiHandler), secrets ?? new FileSecretStore(paths.DataDir),
-            () => _settings.Current, cost => _settings.Update(s => s.AiCostUsd += cost));
+            () => _settings.Current, cost => _settings.Update(s => s.AiCostUsd += cost),
+            (kind, model, cost) => { try { Db.AddUsage(kind, model, cost); } catch { } });
         _recycleFactory = recycleFactory ?? (root => new FolderRecycleBin(root));
         Db = new CatalogDb(paths.CatalogFile);
         Thumbs = new Thumbnails(paths.ThumbDir);
@@ -145,10 +146,62 @@ public sealed class FotoalbumService : IDisposable
 
     // ---------- složky ----------
 
-    public FolderDto GetTree()
+    // Přehled složek na síťovém disku se čte pomalu: poslední výsledek se drží v paměti, vrací se hned
+    // a na pozadí se obnovuje (stavy popisků se berou vždy čerstvé z databáze).
+    private (string Root, FolderNode Node, DateTime At)? _scan;
+    private int _scanning;
+
+    private sealed record ScanDto(string Path, string Name, List<string> Photos, List<ScanDto> Children);
+    private string ScanFile => Path.Combine(_paths.DataDir, "strom-cache.json");
+
+    /// <summary>Přehled složek se ukládá na místní disk, aby se po spuštění ukázal okamžitě (síťový disk se čte ~10 s).</summary>
+    private void SaveScan(string root, FolderNode node)
+    {
+        try
+        {
+            ScanDto To(FolderNode n) => new(n.Path, n.Name, n.PhotoPaths, n.Children.Select(To).ToList());
+            File.WriteAllText(ScanFile, System.Text.Json.JsonSerializer.Serialize(new { root, tree = To(node) }));
+        }
+        catch { }
+    }
+
+    private (string Root, FolderNode Node, DateTime At)? LoadScan(string root)
+    {
+        try
+        {
+            if (!File.Exists(ScanFile)) return null;
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(ScanFile));
+            if (doc.RootElement.GetProperty("root").GetString() != root) return null;
+            var dto = System.Text.Json.JsonSerializer.Deserialize<ScanDto>(doc.RootElement.GetProperty("tree").GetRawText(),
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            FolderNode From(ScanDto d) { var n = new FolderNode(d.Path, d.Name); n.PhotoPaths.AddRange(d.Photos); foreach (var c in d.Children) n.Children.Add(From(c)); return n; }
+            return dto is null ? null : (root, From(dto), DateTime.MinValue);
+        }
+        catch { return null; }
+    }
+
+    public FolderDto GetTree(bool fresh = false)
     {
         var lib = Library;
-        var node = lib.ScanTree();
+        FolderNode node;
+        _scan ??= LoadScan(lib.Root);
+        var cached = _scan;
+        if (!fresh && cached is { } c && c.Root == lib.Root)
+        {
+            node = c.Node;
+            if (DateTime.UtcNow - c.At > TimeSpan.FromSeconds(15) && Interlocked.CompareExchange(ref _scanning, 1, 0) == 0)
+                Task.Run(() =>
+                {
+                    try { var n = lib.ScanTree(); _scan = (lib.Root, n, DateTime.UtcNow); SaveScan(lib.Root, n); } catch { }
+                    finally { Volatile.Write(ref _scanning, 0); }
+                });
+        }
+        else
+        {
+            node = lib.ScanTree();
+            _scan = (lib.Root, node, DateTime.UtcNow);
+            SaveScan(lib.Root, node);
+        }
         var recs = Db.GetPhotos(node.AllPhotoPaths());
         var kinds = Db.GetFolderKinds();
         var completions = Db.GetCompletionBatches();
@@ -215,11 +268,15 @@ public sealed class FotoalbumService : IDisposable
         var toImport = new List<string>();
         if (!quick)
         {
+            // velikost a čas souborů se berou z jediného výpisu složky (ne po jednom souboru přes síť)
+            var infos = new Dictionary<string, (long Len, long Ticks)>(StringComparer.OrdinalIgnoreCase);
+            try { foreach (var fi in new DirectoryInfo(lib.Resolve(folder)).EnumerateFiles()) infos[fi.Name] = (fi.Length, fi.LastWriteTimeUtc.Ticks); } catch { }
             foreach (var p in paths)
             {
                 ct.ThrowIfCancellationRequested();
-                var fi = new FileInfo(lib.Resolve(p));
-                if (!recs.TryGetValue(p, out var r) || !r.Imported || r.FileSize != fi.Length || r.FileMtime != fi.LastWriteTimeUtc.Ticks)
+                var (len, ticks) = infos.TryGetValue(System.IO.Path.GetFileName(p), out var known) ? known
+                    : (new FileInfo(lib.Resolve(p)) is var f ? (f.Length, f.LastWriteTimeUtc.Ticks) : default);
+                if (!recs.TryGetValue(p, out var r) || !r.Imported || r.FileSize != len || r.FileMtime != ticks)
                     toImport.Add(p);
             }
         }
@@ -425,12 +482,16 @@ public sealed class FotoalbumService : IDisposable
     // ---------- AI (diktování a korektura) ----------
 
     public sealed record AiStatusDto(bool HasKey, string? KeyHint, string? TextModel, string? AudioModel, string DefaultTextModel,
-        string? Glossary, string CaptionLength, double CostUsd);
+        string? Glossary, string CaptionLength, double CostUsd,
+        List<UsageDto> ByKind, List<UsageDto> ByMonth);
+    public sealed record UsageDto(string Name, int Count, double Cost);
 
     public AiStatusDto AiStatus()
     {
         var s = Settings;
-        return new AiStatusDto(Ai.HasKey, Ai.KeyHint, s.AiTextModel, s.AiAudioModel, AiService.DefaultTextModel, s.Glossary, s.CaptionLength, s.AiCostUsd);
+        var (kinds, months) = Db.GetUsage();
+        return new AiStatusDto(Ai.HasKey, Ai.KeyHint, s.AiTextModel, s.AiAudioModel, AiService.DefaultTextModel, s.Glossary, s.CaptionLength, s.AiCostUsd,
+            kinds.Select(k => new UsageDto(k.Kind, k.Count, k.Cost)).ToList(), months.Select(m => new UsageDto(m.Month, m.Count, m.Cost)).ToList());
     }
 
     public void ConfigureAi(string? key, string? textModel, string? audioModel, string? glossary, string? captionLength)
@@ -443,6 +504,54 @@ public sealed class FotoalbumService : IDisposable
             if (glossary is not null) s.Glossary = glossary.Trim();
             if (captionLength is "kratky" or "stredni" or "delsi") s.CaptionLength = captionLength;
         });
+    }
+
+    public PhotoDto SetTitle(string path, string? title)
+    {
+        EnsurePhoto(path);
+        Db.SetTitle(path, title);
+        Writer.Schedule(path);
+        return GetPhoto(path);
+    }
+
+    /// <summary>Hromadně smaže vše vytvořené u fotek (popisek, název, místo, cena AI). Vrací nové stavy fotek.</summary>
+    public List<PhotoDto> ResetPhotos(IEnumerable<string> paths)
+    {
+        var list = new List<PhotoDto>();
+        foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            EnsurePhoto(path);
+            Db.ResetPhoto(path);
+            Writer.Schedule(path);
+            list.Add(GetPhoto(path));
+        }
+        return list;
+    }
+
+    public double AddPhotoCost(string path, double usd) { EnsurePhoto(path); return usd > 0 ? Db.AddPhotoCost(path, usd) : Db.GetPhotoCost(path); }
+
+    public bool HasPlace(string path) => Db.HasPlace(path);
+
+    public void SavePlace(string path, string place)
+    {
+        EnsurePhoto(path);
+        if (string.IsNullOrWhiteSpace(place)) return;
+        Db.SavePlace(path, ParentOf(path), place.Trim(), Db.GetPhoto(path)?.DateTaken);
+    }
+
+    /// <summary>Místa už určená u okolních fotek (nejdřív stejná složka, podle blízkosti data), nejvýš 6 různých. Slouží AI jen jako upřesnění.</summary>
+    public List<string> KnownPlacesFor(string path)
+    {
+        var folder = ParentOf(path);
+        var i = folder.LastIndexOf('/');
+        var parent = i > 0 ? folder[..i] : "";
+        var date = Db.GetPhoto(path)?.DateTaken;
+        DateTime.TryParse(date, out var d);
+        double Dist(string? x) => d != default && DateTime.TryParse(x, out var o) ? Math.Abs((o - d).TotalDays) : 1e9;
+        return Db.GetPlaces(folder, parent)
+            .OrderBy(x => string.Equals(x.Folder, folder, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+            .ThenBy(x => Dist(x.Date))
+            .Select(x => x.Place).Distinct(StringComparer.OrdinalIgnoreCase).Take(6).ToList();
     }
 
     /// <summary>Kontext pro korekturu: album, datum a popisky sousedních fotek.</summary>
@@ -460,7 +569,7 @@ public sealed class FotoalbumService : IDisposable
                 neighbours.Add(r.Caption);
         var date = recs.GetValueOrDefault(path)?.DateTaken;
         if (date is not null && DateTime.TryParse(date, out var d)) date = d.ToString("d. M. yyyy");
-        return new CaptionContext(AlbumName(folder), date, neighbours, Settings.Glossary ?? "", Settings.CaptionLength);
+        return new CaptionContext(AlbumName(folder), date, neighbours, Settings.Glossary ?? "", Settings.CaptionLength, recs.GetValueOrDefault(path)?.Title);
     }
 
     // ---------- mazání ----------
@@ -539,7 +648,7 @@ public sealed class FotoalbumService : IDisposable
         };
         return new PhotoDto(path, Path.GetFileName(path), r.DateTaken, status, r.Caption, r.IsDraft, r.Rotation,
             folderKind == FolderKind.Vacation, r.IsDraft ? null : r.Title ?? CaptionTitle.From(r.Caption), r.NeedsFileWrite, r.WriteError,
-            r.CaptionSource, r.RawDictation.Length > 0 ? r.RawDictation : null);
+            r.CaptionSource, r.RawDictation.Length > 0 ? r.RawDictation : null, r.TitleLocked);
     }
 
     public void Dispose()

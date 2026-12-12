@@ -228,7 +228,7 @@ public static class ServerHost
             return Results.Json(await s.Ai.InterpretSearchAsync(r.Query, DateOnly.FromDateTime(DateTime.Today), ct));
         });
 
-        api.MapGet("/tree", () => Results.Json(s.GetTree()));
+        api.MapGet("/tree", (bool? fresh) => Results.Json(s.GetTree(fresh ?? false)));
         api.MapGet("/folder", (string? path, bool? quick, CancellationToken ct) => Results.Json(s.OpenFolder(path ?? "", quick ?? false, ct)));
         api.MapPost("/folder/kind", (FolderKindRequest r) => { s.SetFolderKinds(r.Paths ?? [r.Path], r.Kind); return Results.Ok(); });
         api.MapPost("/folder/complete", (FolderCompletionRequest r) => Results.Json(s.CompleteFolder(r.Path, r.UndoBatch)));
@@ -266,25 +266,43 @@ public static class ServerHost
         api.MapGet("/ai/models", async (CancellationToken ct) =>
         {
             var all = await s.Ai.ListModelsAsync(ct);
-            var text = all.Where(m => !m.Audio || m.Id.StartsWith("google/", StringComparison.Ordinal))
-                .Where(m => m.Id.StartsWith("anthropic/claude", StringComparison.Ordinal) || m.Id.StartsWith("google/gemini", StringComparison.Ordinal)
-                    || m.Id.StartsWith("openai/gpt", StringComparison.Ordinal) || m.Id.StartsWith("mistralai/", StringComparison.Ordinal))
-                .OrderBy(m => m.CompletionPricePerM ?? 999).Take(60).ToList();
-            var audio = all.Where(m => m.Audio).OrderBy(m => m.PromptPricePerM ?? 999).ToList();
-            return Results.Json(new { text, audio });
+            bool Plain(Fotoalbum.Core.Ai.AiModel m) => !m.Id.Contains(":batch") && !m.Id.Contains(":free") && !m.Id.StartsWith("~") && !m.Id.Contains("preview-customtools");
+            // korektura: levné textové modely (výstup do 6 $ / 1M tokenů), ne pouze zvukové
+            var text = all.Where(Plain).Where(m => !m.Audio || m.Id.StartsWith("google/", StringComparison.Ordinal))
+                .Where(m => m.Id.StartsWith("anthropic/claude-haiku", StringComparison.Ordinal)
+                    || (m.Id.StartsWith("google/gemini", StringComparison.Ordinal) && (m.Id.Contains("flash") || m.Id.Contains("lite")))
+                    || (m.Id.StartsWith("openai/gpt", StringComparison.Ordinal) && (m.Id.Contains("mini") || m.Id.Contains("nano"))))
+                .Where(m => m.CompletionPricePerM is > 0 and <= 6)
+                .OrderBy(m => m.CompletionPricePerM).Take(25).ToList();
+            // přepis řeči: modely se zvukem, cena zvuku do 1 $ a výstup do 5 $ / 1M tokenů
+            var audio = all.Where(Plain).Where(m => m.Audio && (m.AudioPricePerM ?? m.PromptPricePerM) is > 0 and <= 1.0 && m.CompletionPricePerM is > 0 and <= 5)
+                .OrderBy(m => m.AudioPricePerM ?? m.PromptPricePerM).ToList();
+            var (at, aa) = await s.Ai.ActiveModelsAsync(ct);
+            return Results.Json(new { text, audio, activeText = at, activeAudio = aa });
+        });
+        api.MapGet("/ai/active", async (CancellationToken ct) =>
+        {
+            try { var (t, a) = await s.Ai.ActiveModelsAsync(ct); return Results.Json(new { text = t, audio = a }); }
+            catch { return Results.Json(new { text = "", audio = "" }); }
         });
         api.MapPost("/ai/transcribe", async (TranscribeRequest r, CancellationToken ct) =>
         {
             if (string.IsNullOrEmpty(r.Audio) || r.Audio.Length > 20_000_000) throw new ArgumentException("Neplatná nahrávka.");
-            return Results.Json(new { text = await s.Ai.TranscribeAsync(r.Audio, r.Previous ?? "", ct) });
+            var (text, cost) = await s.Ai.TranscribeWithCostAsync(r.Audio, r.Previous ?? "", ct);
+            return Results.Json(new { text, cost });
         });
         api.MapPost("/ai/locate", async (LocateRequest r, CancellationToken ct) =>
         {
+            if (r.Auto && s.HasPlace(r.Path ?? "")) return Results.Json(new { places = Array.Empty<object>(), cost = 0.0, skipped = true }); // automatika: místo už známe
             var full = s.Library.Resolve(r.Path ?? "");
             var thumb = await s.Thumbs.GetAsync(full, 1024, ct); // do AI jde jen zmenšený náhled, ne originál
-            var place = await s.Ai.LocateAsync(await File.ReadAllBytesAsync(thumb, ct), s.ContextFor(r.Path!), ct);
-            return Results.Json(new { place });
+            var (places, cost) = await s.Ai.LocateAsync(await File.ReadAllBytesAsync(thumb, ct), s.ContextFor(r.Path!), s.KnownPlacesFor(r.Path!), ct);
+            return Results.Json(new { places = places.Select(x => new { place = x.Place, percent = x.Percent }), cost });
         });
+        api.MapPost("/photos/reset", (ResetRequest r) => Results.Json(s.ResetPhotos(r.Paths ?? new())));
+        api.MapPost("/photo/cost", (CostRequest r) => Results.Json(new { total = s.AddPhotoCost(r.Path, r.Usd) }));
+        api.MapPost("/photo/place", (PlaceRequest r) => { s.SavePlace(r.Path, r.Place ?? ""); return Results.Ok(); });
+        api.MapPost("/photo/title", (TitleRequest r) => Results.Json(s.SetTitle(r.Path, r.Title)));
         api.MapPost("/ai/improve", async (ImproveRequest r, CancellationToken ct) =>
         {
             var res = await s.Ai.ImproveAsync(r.Dictation ?? "", s.ContextFor(r.Path), ct);
@@ -316,7 +334,11 @@ public sealed record ChannelRequest(string Channel);
 public sealed record AiSettingsRequest(string? Key, string? TextModel, string? AudioModel, string? Glossary, string? CaptionLength);
 public sealed record TranscribeRequest(string Audio, string? Previous);
 public sealed record ImproveRequest(string Path, string? Dictation);
-public sealed record LocateRequest(string? Path);
+public sealed record LocateRequest(string? Path, bool Auto = false);
+public sealed record TitleRequest(string Path, string? Title);
+public sealed record ResetRequest(List<string>? Paths);
+public sealed record CostRequest(string Path, double Usd);
+public sealed record PlaceRequest(string Path, string? Place);
 public sealed record FixRequest(string Path, string? Caption, string? Instruction);
 public sealed record SettingsRequest(string? PhotoRoot, string? ExifToolPath, bool? AutoImport, int? TextSize);
 public sealed record FolderKindRequest(string Path, string? Kind, List<string>? Paths = null);

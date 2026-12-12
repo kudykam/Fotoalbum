@@ -23,8 +23,16 @@ const STYLE = {
   skip: { bg: C.side, fg: "#38423d", border: C.skip, dashed: true },
   off: { bg: C.offBg, fg: C.offFg, border: C.offLine },
   rec: { bg: C.rec, fg: "#ffffff", border: C.rec },
+  corr: { bg: "#4f9d6e", fg: "#ffffff", border: "#4f9d6e" },
+  corrDone: { bg: "#e4f1e9", fg: "#4f9d6e", border: "#4f9d6e", dashed: true },
   blue: { bg: C.side, fg: "#3d6fa8", border: "#3d6fa8", dashed: true },
   danger: { bg: "#f6dede", fg: C.rec, border: C.rec },
+  green: { bg: "#d9eadf", fg: "#2b684b", border: "#2b684b" },
+  blue2: { bg: "#dce8f6", fg: "#2f5f9a", border: "#3d6fa8" },
+  amber: { bg: "#fbe9c8", fg: "#9a5b00", border: "#d98a00" },
+  red: { bg: "#f6dede", fg: "#c22a2a", border: "#c22a2a" },
+  grey: { bg: "#e8eee9", fg: "#38423d", border: "#8f9a94" },
+  blank: { bg: "#000000", fg: "#000000", border: "#000000" },
   wait: { bg: C.side, fg: C.ink, border: C.line },
 };
 const sw = (w, extra = "") => `fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${extra}`;
@@ -35,8 +43,15 @@ const SYMBOL = {
     `<path ${sw(6)} d="M${x - 22} ${y}A22 18 0 0 0 ${x + 22} ${y}M${x} ${y + 18}L${x} ${y + 28}"/>`,
   undo: (x, y) => `<path ${sw(7)} d="M${x + 2} ${y - 14}A20 20 0 0 1 ${x + 2} ${y + 26}L${x - 6} ${y + 26}M${x + 2} ${y - 14}L${x - 22} ${y - 14}M${x - 10} ${y - 27}L${x - 23} ${y - 14}L${x - 10} ${y - 1}"/>`,
   skip: (x, y) => `<circle ${sw(6)} cx="${x}" cy="${y}" r="26"/><path ${sw(7)} d="M${x - 13} ${y}L${x + 13} ${y}"/>`,
+  pin: (x, y) => `<path ${sw(7)} d="M${x} ${y + 30}C${x - 28} ${y + 6} ${x - 26} ${y - 30} ${x} ${y - 30}C${x + 26} ${y - 30} ${x + 28} ${y + 6} ${x} ${y + 30}z"/><circle ${sw(7)} cx="${x}" cy="${y - 10}" r="8"/>`,
   ok: (x, y) => `<path ${sw(11)} d="M${x - 22} ${y}L${x - 6} ${y + 16}L${x + 24} ${y - 18}"/>`,
   ai: (x, y) => `<path d="M${x} ${y - 28}L${x + 7} ${y - 7}L${x + 28} ${y}L${x + 7} ${y + 7}L${x} ${y + 28}L${x - 7} ${y + 7}L${x - 28} ${y}L${x - 7} ${y - 7}Z" fill="currentColor"/>`,
+  pen: (x, y) => `<path ${sw(6)} d="M${x - 24} ${y + 26}L${x - 20} ${y + 10}L${x + 10} ${y - 20}L${x + 22} ${y - 8}L${x - 8} ${y + 22}Z"/><path ${sw(6)} d="M${x + 6} ${y - 24}L${x + 14} ${y - 32}L${x + 26} ${y - 20}L${x + 18} ${y - 12}"/>`,
+  trash: (x, y) => `<path ${sw(6)} d="M${x - 22} ${y - 18}L${x + 22} ${y - 18}M${x - 8} ${y - 18}L${x - 8} ${y - 26}L${x + 8} ${y - 26}L${x + 8} ${y - 18}M${x - 16} ${y - 18}L${x - 13} ${y + 28}L${x + 13} ${y + 28}L${x + 16} ${y - 18}"/>`,
+  redo: (x, y) => `<path ${sw(7)} d="M${x + 24} ${y}A24 24 0 1 1 ${x + 10} ${y - 22}M${x + 10} ${y - 34}L${x + 10} ${y - 22}L${x + 24} ${y - 20}"/>`,
+  keep: (x, y) => `<circle ${sw(6)} cx="${x}" cy="${y}" r="26"/><path ${sw(8)} d="M${x - 12} ${y + 1}L${x - 3} ${y + 11}L${x + 14} ${y - 10}"/>`,
+  close: (x, y) => `<path ${sw(10)} d="M${x - 20} ${y - 20}L${x + 20} ${y + 20}M${x + 20} ${y - 20}L${x - 20} ${y + 20}"/>`,
+  back: (x, y) => `<path ${sw(8)} d="M${x + 22} ${y - 4}L${x - 20} ${y - 4}M${x - 6} ${y - 20}L${x - 22} ${y - 4}L${x - 6} ${y + 12}M${x + 22} ${y - 4}L${x + 22} ${y + 22}"/>`,
   dot: (x, y) => `<circle cx="${x}" cy="${y}" r="13" fill="currentColor"/>`,
 };
 const paint = (svg, color) => svg.replaceAll("currentColor", color);
@@ -60,6 +75,8 @@ function key({ style, symbol, label, big, center }) {
     `<rect width="144" height="144" fill="#000"/><rect x="6" y="6" width="132" height="132" rx="18" fill="${st.bg}"/>${border}${body}</svg>`;
 }
 
+/** Levé a pravé spodní tlačítko je zatím prázdné (mimo okna s volbami). */
+const BLANK = new Set(["undo", "ok"]);
 const SLOT = { prev: 0, mic: 1, next: 2, undo: 3, skip: 4, ok: 5 };
 /** Text volby v okně rozdělí na řádky po nejvýš 10 znacích (nejvýš 3 řádky). */
 function wrap(t) {
@@ -77,8 +94,10 @@ function look(action, s) {
   const live = s && s.open;
   if (s && s.open && s.view === "dialog") {
     const opts = s.opts || [], idx = (opts.length === 2 ? [1, 4] : [0, 1, 2, 3, 4, 5]).indexOf(SLOT[action]), o = idx >= 0 ? opts[idx] : null;
-    return o ? { style: o.k === "danger" ? "danger" : o.k === "solid" ? "ok" : "plain", label: wrap(o.t), center: true } : { style: "off", label: "" };
+    const tone = { green: "green", blue: "blue2", amber: "amber", red: "red", grey: "grey" }[o && o.c] || (o && o.k === "danger" ? "red" : "grey");
+    return o ? { style: tone, symbol: SYMBOL[o.i] ? o.i : "keep", label: wrap(o.t).split("\n").slice(0, 2).join("\n") } : { style: "off", label: "" };
   }
+  if (BLANK.has(action)) return { style: "blank", label: "" };
   const enabled = flag => !live || (s[flag] ?? false);
   switch (action) {
     case "prev": return { style: enabled("prev") && (work || read || !live) ? "plain" : "off", symbol: "prev", label: "Předchozí" };
@@ -88,11 +107,12 @@ function look(action, s) {
     case "undo": return { style: !live || (work && s.undo) ? "plain" : "off", symbol: "undo", label: "Zpět" };
     case "skip":
       if (work && s.ai) return s.ai.t === "Upravuji…" ? { style: "wait", big: "Upravuji…", label: "" }
-        : { style: s.ai.on ? "mic" : "off", symbol: "ai", label: s.ai.t.replace(/ /, "\n") };
+        : s.ai.done ? { style: "corrDone", symbol: "ok", label: "Korektura\nhotová" }
+        : { style: s.ai.on ? "corr" : "off", symbol: "ai", label: s.ai.t.replace(/ /, "\n") };
       return { style: !live || (work && s.skip) ? "skip" : "off", symbol: "skip", label: "Bez\npopisku" };
-    case "ok":
-      if (work && s.busy) return { style: "ok", big: "Ukládám…", label: "" };
-      return { style: !live || (work && s.ok) ? "ok" : "off", symbol: "ok", label: work && s.okLast ? "Schválit" : "Schválit\na další" };
+    case "ok": // pravé spodní tlačítko = Zjistit polohu
+      if (work && s.locating) return { style: "wait", big: "Hledám…", label: "" };
+      return { style: !live || (work && s.locate) ? "ok" : "off", symbol: "pin", label: "Zjistit\npolohu" };
     case "mic":
       if (work && s.mic === "rec") return { style: "rec", symbol: "dot", big: fmt(s.sec || 0), label: "Zastavit" };
       if (work && s.mic === "wait") return { style: "wait", big: "Přepisuji…", label: "" };
@@ -126,6 +146,7 @@ function draw(ctx) {
 const drawAll = () => { for (const ctx of contexts.keys()) draw(ctx); };
 
 function press(action, ctx) {
+  if (BLANK.has(action) && !(state && state.open && state.view === "dialog")) return;
   if (pipe && connected) { pipe.write(JSON.stringify({ cmd: action }) + "\n"); return; }
   // Fotokronika neběží → spustit ji (otevře se okno); příkaz se neprovede, aby se nic nestalo naslepo
   const exe = path.join(process.env.LOCALAPPDATA || "", "Fotoalbum.App", "Fotoalbum.exe");

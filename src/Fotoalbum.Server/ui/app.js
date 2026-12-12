@@ -3,7 +3,7 @@
    Popisek se ukládá až při další akci (Další, Předchozí, Bez popisku…), Zpět/Znovu vrací celé akce. */
 
 const $ = id => document.getElementById(id);
-const S = {
+const S = { sel: new Set(), anchor: null, saving: 0,
   state: null, host: "web", canPick: false,
   tree: null, open: new Set([""]), browseOpen: new Set([""]), view: "work", folder: null, photos: [], cur: null,
   folderFilter: "all",    // Vše / Nepopsané / Popsané ve stromu
@@ -210,10 +210,14 @@ const ico = {
 };
 let treeRequest = 0;
 const markedFolders = new Set();
-async function loadTree() {
+/** Strom nikdy neběží dva naráz (jinak ucpe frontu spojení). Server vrací poslední známý přehled hned (2.16.6). */
+let treeFlight = null, treeLast = 0, treeTimer = null;
+function loadTree(fresh = false) {
+  if (treeFlight) return treeFlight;
   const id = ++treeRequest;
-  const tree = await api("GET", "/api/tree");
-  if (id === treeRequest) { S.tree = tree; renderTree(); }
+  treeFlight = api("GET", "/api/tree" + (fresh ? "?fresh=1" : "")).then(tree => { treeLast = Date.now(); if (id === treeRequest) { S.tree = tree; renderTree(); } })
+    .finally(() => { treeFlight = null; });
+  return treeFlight;
 }
 function firstFolderWithPhotos(n) {
   if (!n) return null;
@@ -535,7 +539,7 @@ async function run(fn) {
   S.busy = true; renderButtons();
   try { await fn(); } catch (e) { fail(e); }
   finally {
-    S.busy = false; renderAll(false); loadTree().catch(() => {});
+    S.busy = false; renderAll(false);
     const qd = S.queued; S.queued = null;
     if (qd && Date.now() - qd.at < 8000) setTimeout(() => command(qd.name), 0);
   }
@@ -585,12 +589,16 @@ async function go(p) {
   if (!p || p === S.cur || S.busy) return;
   closeMenu();
   if (!(await guardLeave())) return;
-  await run(async () => {
-    await commit();
-    const from = S.cur;
-    await showPhoto(p);
-    if (from) record({ t: "nav", from: from.path, to: p.path });
-  });
+  // uložení běží na pozadí, přechod na další fotku nečeká (2.16.6)
+  const from = S.cur, dirty = isDirty(), text = $("ta").value, before = dirty ? snap(from) : null;
+  if (dirty) {
+    draftClear();
+    record({ t: "caption", path: from.path, before, after: { c: text, s: "manual" } });
+    S.saving++; renderButtons();
+    saveCaption(from, text, "manual").then(() => { result("Popisek uložen"); if (S.view === "work") renderStrip(false); }).catch(e => { fail(e); if (!draftGet()) draftSave(from.path, text); }).finally(() => { S.saving--; renderButtons(); });
+  }
+  await showPhoto(p);
+  if (from) record({ t: "nav", from: from.path, to: p.path });
 }
 function neighbour(d) { const v = visible(), i = v.indexOf(S.cur); return v[i + d] || null; }
 function step(d) { const n = neighbour(d); if (n) go(n); }
@@ -632,7 +640,8 @@ function loadVisibleThumbnails() {
     });
   }
 }
-function badgeFor(st) { return { done: ["done", "✓"], manual: ["manual", "✍"], draft: ["draft", "✎"], skip: ["skip", "–"], del: ["del", "✕"] }[st] || ["", ""]; }
+const ICON_PENCIL = '<svg class="pencil" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
+function badgeFor(st) { return { done: ["done", "✓"], manual: ["manual", ICON_PENCIL], draft: ["draft", "✎"], skip: ["skip", "–"], del: ["del", "✕"] }[st] || ["", ""]; }
 function renderStrip(newPhoto) {
   const el = $("strip"), v = visible(), p = cur();
   const key = JSON.stringify([S.folder, v.map(photo => photo.path)]);
@@ -662,13 +671,16 @@ function renderStrip(newPhoto) {
     v.forEach(ph => {
       const b = document.createElement("button"); b.className = "thumb"; b.setAttribute("role", "listitem"); b.title = ph.title || ph.name;
       b.innerHTML = `<img alt="${esc(ph.name)}" data-src="/api/thumb?size=640&path=${q(ph.path)}"><span class="badge"></span>`;
-      b.onclick = () => go(ph); stripMap.set(b, ph); el.append(b); io.observe(b);
+      b.onclick = e => thumbClick(e, ph, v);
+      b.oncontextmenu = e => { e.preventDefault(); thumbMenu(e, ph); };
+      stripMap.set(b, ph); el.append(b); io.observe(b);
     });
   }
   for (const [b, ph] of stripMap) {
     const [c, t] = badgeFor(ph.status); const bd = b.lastChild;
-    if (bd.className !== "badge " + c) { bd.className = "badge " + c; bd.textContent = t; }
+    if (bd.className !== "badge " + c) { bd.className = "badge " + c; bd.innerHTML = t; }
     b.classList.toggle("del", ph.status === "del"); b.classList.toggle("skip", ph.status === "skip");
+    b.classList.toggle("sel", S.sel.has(ph.path));
     b.setAttribute("aria-current", ph === p);
     b.firstChild.style.transform = ph.rotation ? `rotate(${ph.rotation}deg)` : "";
   }
@@ -681,6 +693,49 @@ function renderStrip(newPhoto) {
     const selected = [...stripMap.keys()].find(button => stripMap.get(button) === p);
     if (selected) selected.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
   }
+}
+/* ---------- výběr více fotek a hromadné mazání vytvořených údajů ---------- */
+function thumbClick(e, ph, v) {
+  if (e.shiftKey) { // rozsah od kotvy (poslední kliknuté / aktuální fotky)
+    const a = v.findIndex(x => x.path === (S.anchor || S.cur?.path)), b = v.indexOf(ph);
+    if (a > -1 && b > -1) { S.sel = new Set(v.slice(Math.min(a, b), Math.max(a, b) + 1).map(x => x.path)); renderStrip(false); return; }
+  }
+  if (e.ctrlKey || e.metaKey) {
+    const base = S.sel.size ? S.sel : new Set(S.cur ? [S.cur.path] : []);
+    base.has(ph.path) ? base.delete(ph.path) : base.add(ph.path);
+    S.sel = base; S.anchor = ph.path; renderStrip(false); return;
+  }
+  S.sel = new Set(); S.anchor = ph.path; go(ph);
+}
+function closeThumbMenu() { document.getElementById("thumbMenu")?.remove(); }
+function thumbMenu(e, ph) {
+  closeThumbMenu();
+  if (!S.sel.has(ph.path)) { S.sel = new Set([ph.path]); S.anchor = ph.path; renderStrip(false); }
+  const n = S.sel.size, m = document.createElement("div"); m.id = "thumbMenu"; m.className = "ctxmenu";
+  m.innerHTML = `<button data-a="reset" class="danger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Smazat vše vytvořené (${n} ${n === 1 ? "fotka" : n < 5 ? "fotky" : "fotek"})</button>`
+    + (n > 1 ? `<button data-a="clear">Zrušit výběr</button>` : "");
+  document.body.append(m);
+  m.style.left = Math.min(e.clientX, innerWidth - m.offsetWidth - 8) + "px"; m.style.top = Math.min(e.clientY, innerHeight - m.offsetHeight - 8) + "px";
+  m.onclick = ev => { const b = ev.target.closest("button"); if (!b) return; closeThumbMenu(); if (b.dataset.a === "reset") resetSelected(); else { S.sel = new Set(); renderStrip(false); } };
+  setTimeout(() => document.addEventListener("pointerdown", function h(ev) { if (!ev.target.closest("#thumbMenu")) closeThumbMenu(); document.removeEventListener("pointerdown", h); }), 0);
+}
+function resetSelected() {
+  const paths = [...S.sel]; if (!paths.length) return;
+  const n = paths.length;
+  modal(`<h3>Smazat vše vytvořené?</h3>
+    <p>U ${n === 1 ? "vybrané fotky" : "<b>" + n + " vybraných fotek</b>"} se smaže <b>popisek, název, poloha a cena AI</b>, včetně zápisu v souboru. Samotné fotky zůstanou.</p>
+    <p>Starý text popisku zůstane ještě v historii popisků.</p>
+    <div class="col"><button class="b danger" data-a="yes" data-k="Smazat vše">Ano, smazat</button><button class="b" data-a="no" data-k="Ponechat">Ne, ponechat</button></div>`,
+    async a => {
+      if (a !== "yes") return;
+      await run(async () => {
+        const list = await api("POST", "/api/photos/reset", { paths });
+        for (const d of list) { const ph = S.photos.find(x => x.path === d.path); if (ph) { Object.assign(ph, d); ph.aiCost = 0; ph.placeKnown = false; } }
+        if (S.cur && paths.includes(S.cur.path)) { S.saved = S.cur.caption; $("ta").value = S.saved; draftClear(); S.fixText = ""; }
+        S.sel = new Set(); S.hist = []; S.hi = 0;
+        result(`Smazáno vše vytvořené u ${n} ${n === 1 ? "fotky" : "fotek"}`);
+      });
+    });
 }
 function drawTrack() {
   const cv = $("track"), v = visible(), p = S.cur, w = cv.clientWidth; if (!w) return;
@@ -701,8 +756,9 @@ function renderStage(newPhoto) {
   const p = cur(), st = $("stage"), img = $("photo");
   st.querySelectorAll(".delband,.empty").forEach(n => n.remove());
   const stEl = $("state");
-  const stInfo = p ? ({ done: ["done", "✓ Popsáno"], manual: ["manual", "✍ Jen ruční text"], draft: ["draft", "✎ Rozepsáno"], skip: ["skip", "– Bez popisku"], del: ["del", "✕ Ke smazání"] })[p.status] : null;
-  stEl.className = "state " + (stInfo ? stInfo[0] : ""); stEl.textContent = stInfo ? stInfo[1] : "";
+  const stInfo = p ? ({ done: ["done", "✓ Popsáno"], manual: ["manual", ICON_PENCIL + " Popisek už je"], draft: ["draft", "✎ Rozepsáno"], skip: ["skip", "– Bez popisku"], del: ["del", "✕ Ke smazání"] })[p.status] : null;
+  stEl.className = "state " + (stInfo ? stInfo[0] : ""); stEl.innerHTML = stInfo ? stInfo[1] : "";
+  renderPlaceTag(p); renderCostTag(p);
   if (!p) {
     img.hidden = true; $("meta").innerHTML = "";
     const e = document.createElement("div"); e.className = "empty";
@@ -734,11 +790,11 @@ function fitImage() {
 
 function renderCaption(newPhoto) {
   const p = S.cur, ta = $("ta");
-  const waiting = !!(S.aiWorking || (R.pending && !R.on));
+  const waiting = !!S.aiWorking; // jen korektura zašedne; při diktování se text objevuje rovnou v poli
   ta.disabled = !p || p.status === "del" || folderMetadataLoading || waiting;
   $("cap").classList.toggle("wait", waiting);
   $("waitOv").hidden = !waiting;
-  $("waitT").textContent = S.aiWorking ? "AI upravuje text – chvíli počkejte" : pendingText();
+  $("waitT").textContent = "AI upravuje text – chvíli počkejte";
   if (newPhoto) ta.value = p ? p.caption : "";
   const dirty = isDirty();
   const st = !p ? "none" : dirty ? (ta.value.trim() ? "edit" : "none") : p.status;
@@ -772,6 +828,51 @@ function renderCaption(newPhoto) {
   err.hidden = !(p && p.writeError);
   if (p && p.writeError) err.textContent = "Do fotky se nepodařilo zapsat: " + p.writeError + " Popisek je uložený v aplikaci a zápis se zkusí znovu.";
 }
+/** Stavový řádek dole: výsledek poslední akce (a cena AI, je-li). */
+const USD_CZK = 23; // přibližný kurz; v databázi zůstávají dolary
+const fmtKc = usd => { const k = usd * USD_CZK; return (k < 0.01 ? "méně než 0,01" : k.toFixed(k < 1 ? 2 : 1).replace(".", ",")) + " Kč"; };
+function result(text, cost, path) {
+  const t = new Date().toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" });
+  $("stRes").textContent = `${t} ${text}`;
+  if (cost > 0 && path) addPhotoCost(path, cost);
+}
+/** Cena AI se sčítá ke každé fotce (diktování, korektura, poloha…) a ukazuje vpravo nahoře nad fotkou. */
+async function addPhotoCost(path, usd) {
+  const ph = S.photos.find(x => x.path === path);
+  try { const r = await api("POST", "/api/photo/cost", { path, usd }); if (ph) ph.aiCost = r.total; }
+  catch { if (ph) ph.aiCost = (ph.aiCost || 0) + usd; }
+  if (S.cur && S.cur.path === path) renderCostTag(S.cur);
+}
+function renderModelTag() {
+  const e = $("aiModels"), m = S.activeModels; if (!e) return;
+  const nm = id => (id || "").split("/").pop();
+  e.textContent = m && (m.audio || m.text) ? `přepis: ${nm(m.audio) || "–"} · korektura: ${nm(m.text) || "–"}` : "";
+}
+async function loadActiveModels() { try { S.activeModels = await api("GET", "/api/ai/active"); } catch { } renderModelTag(); }
+async function renderCostTag(p) {
+  const c = $("aiCost"); if (!c) return;
+  if (!p) { c.hidden = true; return; }
+  if (p.aiCost === undefined) {
+    p.aiCost = null;
+    try { p.aiCost = (await api("POST", "/api/photo/cost", { path: p.path, usd: 0 })).total || 0; } catch { p.aiCost = undefined; }
+    if (S.cur !== p) return;
+  }
+  c.hidden = !(p.aiCost > 0);
+  c.textContent = "AI: " + fmtKc(p.aiCost || 0);
+}
+/** Patička pod textem: jen informace, co se děje a co je možné udělat (tlačítka ovládá Stream Deck). */
+function infoText(p, nocap) {
+  if (folderMetadataLoading) return "Načítám popisky složky na pozadí…";
+  if (R.on) return "Nahrávám. Až domluvíte, stiskněte Zastavit. Pak můžete psát, znovu diktovat nebo dát Korekturu.";
+  if (S.aiWorking) return "AI upravuje text. Chvíli počkejte.";
+  if (S.locating) return "Zjišťuji, kde byla fotka pořízena…";
+  if (R.pending) return "Přepisuji řeč na text, objeví se v poli.";
+  const saving = S.saving > 0 ? " Předchozí popisek se ukládá na pozadí." : "";
+  if (!p) return "";
+  if (nocap) return "Fotka zatím nemá popisek. Nadiktujte ho nebo napište. Tlačítko Další ji označí jako „bez popisku“." + saving;
+  if (corrDone()) return "Popisek je po korektuře. Můžete ho upravit, nebo jít na další fotku." + saving;
+  return "Text můžete psát i opravovat přímo v poli. Korekturu (AI) lze udělat teď, nebo později po návratu na fotku." + saving;
+}
 function renderButtons() {
   const p = S.cur, lock = !p || S.busy || folderMetadataLoading;
   $("prev").disabled = $("pL").disabled = !p || S.busy || !neighbour(-1);
@@ -787,16 +888,16 @@ function renderButtons() {
   $("mic").classList.toggle("on", R.on);
   $("mic").disabled = (lock && !R.on) || p?.status === "del";
   $("micT").textContent = R.on ? "Zastavit " + fmtTime(performance.now() - R.started) : fixMode ? "Diktovat úpravu" : "Diktovat";
-  $("ai").disabled = (lock && !R.on) || S.aiWorking || !($("ta").value.trim() || S.fixText || R.on || R.pending > 0);
-  const redoMode = p && p.source === "ai" && !isDirty() && !S.fixText;
-  $("aiT").textContent = S.aiWorking ? "Upravuji…" : S.fixText ? "Použít úpravu" : redoMode ? "Upravit znovu" : "Korektura";
+  const corrected = corrDone();
+  $("ai").disabled = (lock && !R.on) || S.aiWorking || corrected || !($("ta").value.trim() || S.fixText || R.on || R.pending > 0);
+  $("aiT").textContent = S.aiWorking ? "Upravuji…" : S.fixText ? "Použít úpravu" : corrected ? "Korektura hotová ✓" : "Korektura";
   $("ok").disabled = lock || p.status === "del" || S.aiWorking;
   $("locate").disabled = lock || R.on || S.locating || p.status === "del";
   $("locateT").textContent = S.locating ? "Hledám místo…" : "Zjistit polohu";
   const nocap = noCaption();
   $("ok").classList.toggle("nocap", nocap);
   $("okT").textContent = nocap ? (neighbour(1) ? "Další – bez popisku" : "Bez popisku (poslední fotka)") : p && !neighbour(1) ? "Schválit (poslední fotka)" : "Schválit a další fotka";
-  $("hint").textContent = folderMetadataLoading ? "Načítám metadata pro úpravy popisků…" : R.on ? "Až domluvíte, stiskněte Zastavit. Pak můžete psát, znovu diktovat nebo dát Korekturu." : "Text můžete kdykoli psát nebo opravovat přímo v poli.";
+  $("hint").textContent = infoText(p, nocap);
   if (R.on) { $("prev").disabled = $("next").disabled = $("skip").disabled = $("undo").disabled = $("redo").disabled = true; }
 }
 
@@ -872,7 +973,7 @@ function closeMenu() { if (!S.menu) return; S.menu = false; $("menu").hidden = t
 const R = { on: false, stream: null, ctx: null, proc: null, buf: [], len: 0, voicedSec: 0, lastVoice: 0, started: 0, timer: null, queue: Promise.resolve(), pending: 0, mode: "append", target: null, levels: [] };
 function fmtTime(ms) { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
 
-async function loadAi() { try { S.ai = await api("GET", "/api/ai"); } catch { S.ai = null; } renderButtons(); }
+async function loadAi() { try { S.ai = await api("GET", "/api/ai"); } catch { S.ai = null; } renderButtons(); loadActiveModels(); }
 
 async function recStart(receive = null) {
   const p = S.cur;
@@ -888,7 +989,7 @@ async function recStart(receive = null) {
   R.receive = receive;
   R.mode = !receive && p.source === "ai" && !isDirty() && S.saved.trim() ? "fix" : "append";
   if (R.mode === "fix") S.fixText = "";
-  R.target = p; R.on = true; R.buf = []; R.len = 0; R.voicedSec = 0; R.levels = []; R.started = R.lastVoice = performance.now();
+  R.target = p; R.on = true; autoLocate(); R.buf = []; R.len = 0; R.voicedSec = 0; R.levels = []; R.started = R.lastVoice = performance.now();
   R.ctx = new AudioContext();
   const src = R.ctx.createMediaStreamSource(R.stream);
   R.proc = R.ctx.createScriptProcessor(4096, 1, 1);
@@ -914,7 +1015,7 @@ function onAudio(d) {
   R.buf.push(copy); R.len += copy.length;
   const sec = R.len / R.ctx.sampleRate;
   // úsek se odešle v pauze řeči (nebo nejpozději po 12 s), aby se nedělila slova
-  if ((sec >= 1.5 && now - R.lastVoice > 600) || sec >= 8) flushSegment();
+  if ((sec >= 2.5 && now - R.lastVoice > 350) || sec >= 8) flushSegment();
 }
 /** Čekání na přepis: ukáže, jak dlouho už trvá (na pomalém internetu to může být i minuta). */
 let pendTick = null;
@@ -939,11 +1040,13 @@ function flushSegment() {
   R.pending++; watchPending(); renderCaption(false); renderButtons();
   // dotaz odejde hned (úseky se přepisují souběžně), text se do pole vkládá ve správném pořadí
   const prev0 = receive ? receive.value : mode === "fix" ? (S.fixText || "") : $("ta").value;
+  const costPath = (R.target || S.cur)?.path;
   const call = api("POST", "/api/ai/transcribe", { audio: wav, previous: prev0 });
   call.catch(() => { });
   R.queue = R.queue.then(async () => {
     try {
       const r = await call;
+      result("Přepsán úsek řeči", r.cost, costPath);
       if (receive) {
         if (r.text && !isRepeat(r.text, receive.value)) {
           receive.value = [receive.value, r.text].filter(Boolean).join(" ");
@@ -963,6 +1066,8 @@ function noCaption() {
   const p = S.cur;
   return !!p && p.status !== "del" && !$("ta").value.trim() && !S.fixText && !R.on && !R.pending && !S.aiWorking;
 }
+/** Text už prošel korekturou a od té doby se nezměnil: další korektura nemá smysl (2.16.5). */
+function corrDone() { const p = S.cur; return !!p && p.source === "ai" && !isDirty() && !S.fixText && !R.on && !R.pending && !!S.saved.trim(); }
 /** Diktovat: 1. stisk nahrává, 2. stisk zastaví. Text jen přepisuje co nejrychleji; korekturu dělá zvlášť tlačítko Korektura (2.16.5). */
 function toggleDictation() { return R.on ? recStop() : recStart(); }
 /** Schválit a další: během nahrávání jen zastaví nahrávání, uloží až další stisk. */
@@ -982,24 +1087,77 @@ async function approveAndNext() {
 }
 /** Zjistit polohu (specifikace 2.16.4): zmenšená fotka jde do AI jen po stisku tohoto tlačítka. Výsledek se nabídne
  *  k vložení na začátek popisku; nic se neukládá samo. */
-async function locatePhoto() {
-  const p = S.cur; if (!p || S.busy || S.locating || R.on) return;
-  S.locating = true; renderButtons();
-  let place = "";
-  try { place = (await api("POST", "/api/ai/locate", { path: p.path })).place || ""; }
-  catch (e) { fail(e); return; }
-  finally { S.locating = false; renderButtons(); }
-  if (S.cur !== p) return;
-  if (!place) { toast("Z fotky se nepodařilo poznat, kde byla vyfocena.", null, 5000); return; }
-  modal(`<h3>Kde to asi bylo</h3><p>Podle fotky to vypadá na:</p><div class="quote">${esc(place)}</div>
-    <p>Je to jen odhad, může se mýlit.</p>
-    <div class="col"><button class="b solid" data-a="use" data-k="Vložit">Vložit na začátek popisku</button><button class="b" data-a="no" data-k="Zavřít">Zavřít</button></div>`,
-    a => {
-      if (a !== "use" || S.cur !== p) return;
-      const ta = $("ta"), text = ta.value.trim();
-      ta.value = place + (text ? ". " + text : "");
-      draftSave(p.path, ta.value); renderCaption(false); renderButtons();
+const ICON_PIN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0114 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>`;
+/** Značka vpravo nahoře u fotky: poloha zjištěna (špendlík), nebo se právě zjišťuje. */
+function renderPlaceTag(p) {
+  const t = $("placeTag"); if (!t) return;
+  const known = !!p && (p.placeKnown || p.titleLocked);
+  const working = !!p && (S.locating || S.locAuto === p.path);
+  t.hidden = !(known || working);
+  t.className = "placetag" + (known ? "" : " wait");
+  t.innerHTML = ICON_PIN;
+  t.title = known ? "Poloha zjištěna, místo je zapsané v názvu fotky" : "AI zjišťuje, kde byla fotka pořízena";
+}
+const autoLocateOn = () => { try { return localStorage.getItem("autoLocate") !== "0"; } catch { return true; } };
+const locTried = new Set();
+/** Zapíše vybrané místo do názvu fotky a do paměti míst. */
+async function applyPlace(p, place, lcost) {
+  api("POST", "/api/photo/place", { path: p.path, place }).catch(() => { }); // zapamatuje se pro upřesnění dalších fotek
+  try {
+    const d = await api("POST", "/api/photo/title", { path: p.path, title: place });
+    const dirty = S.cur === p && isDirty(), text = $("ta").value;
+    Object.assign(p, d); p.placeKnown = true; pollWrite(p);
+    if (S.cur === p) { S.saved = d.caption; if (dirty) $("ta").value = text; renderAll(false); }
+    result("Název fotky: " + place, lcost, p.path);
+  } catch (e) { fail(e); }
+}
+function offerPlaces(p, places, lcost) {
+  const sure = places.length === 1;
+  const shortName = x => x.split(",")[0].trim().slice(0, 22);
+  modal(`<h3>Kde to asi bylo</h3>
+    <p>${sure ? "Podle fotky si je AI docela jistá:" : "AI si není jistá. Vyberte, co sedí:"}</p>
+    ${places.map(x => `<div class="quote">${esc(x.place)} <b>(${x.percent} %)</b></div>`).join("")}
+    <p>Je to jen odhad, může se mýlit. Místo se zapíše do <b>názvu fotky</b>.</p>
+    <div class="col">${places.map((x, i) => `<button class="b${i ? "" : " solid"}" data-a="use${i}" data-k="${esc(x.percent + " % " + shortName(x.place))}">${sure ? "Vložit do názvu fotky" : esc(x.percent + " % – " + x.place)}</button>`).join("")}<button class="b" data-a="no" data-k="Zavřít">Zavřít</button></div>`,
+    async a => {
+      const m = /^use(\d)$/.exec(a || ""); if (!m) return;
+      const place = places[+m[1]]?.place; if (place) await applyPlace(p, place, lcost);
     });
+}
+/** Zjistit polohu (specifikace 2.16.4 a 2.16.9). Ručně (tlačítko): vždy se zeptá. Automaticky (auto): běží na pozadí,
+ *  jistou polohu (85 % a víc) rovnou vloží do názvu, nejistou nabídne k výběru, až uživatel nenahrává a nic jiného neřeší. */
+async function locatePhoto(auto = false) {
+  const p = S.cur; if (!p) return;
+  if (!auto && (S.busy || S.locating || R.on)) return;
+  if (!auto) { S.locating = true; renderButtons(); } else S.locAuto = p.path;
+  renderPlaceTag(p);
+  let places = [], lcost = 0;
+  try {
+    const lr = await api("POST", "/api/ai/locate", { path: p.path, auto });
+    places = lr.places || []; lcost = lr.cost || 0;
+    if (!lr.skipped) result(places.length ? "Poloha: " + places[0].place : "Polohu se nepodařilo poznat", lcost, p.path);
+  }
+  catch (e) { if (!auto) fail(e); return; }
+  finally { if (!auto) { S.locating = false; renderButtons(); } else if (S.locAuto === p.path) S.locAuto = null; if (S.cur === p) renderPlaceTag(p); }
+  if (!places.length) { if (!auto) toast("Z fotky se nepodařilo poznat, kde byla vyfocena.", null, 5000); return; }
+  if (auto && places.length === 1 && places[0].percent >= 85) { await applyPlace(p, places[0].place, lcost); return; }
+  if (!auto && S.cur !== p) return;
+  if (auto) { // nejistá poloha: počkat, až uživatel nenahrává a žádné okno není otevřené; po odchodu z fotky se zahodí
+    for (let i = 0; i < 600 && S.cur === p; i++) {
+      if (!R.on && !R.pending && !$("modalHost").innerHTML && !S.aiWorking) { offerPlaces(p, places, lcost); return; }
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    return;
+  }
+  offerPlaces(p, places, lcost);
+}
+/** Automatické zjištění polohy: jakmile fotka dostane první text (psaní, diktování, úprava), pošle se požadavek na pozadí. */
+function autoLocate() {
+  const p = S.cur;
+  if (!p || !autoLocateOn() || locTried.has(p.path) || p.status === "del" || p.status === "skip") return;
+  if (!R.on && !$("ta").value.trim() && !p.caption) return;
+  locTried.add(p.path);
+  locatePhoto(true);
 }
 /** Pojistka: přepis, který jen opakuje konec už napsaného textu, se nepřidá. */
 function isRepeat(text, prev) {
@@ -1016,6 +1174,7 @@ function appendDictation(text, mode) {
     draftSave(S.cur.path, ta.value);
   }
   renderCaption(false); renderButtons();
+  autoLocate();
 }
 async function recStop() {
   if (!R.on) return;
@@ -1065,6 +1224,7 @@ async function improveCaption() {
       const r = fix ? await api("POST", "/api/ai/fix", { path: p.path, caption: typed, instruction: S.fixText })
         : await api("POST", "/api/ai/improve", { path: p.path, dictation });
       await saveCaption(p, r.caption, "ai", r.title, fix ? (p.raw || null) : dictation);
+      result(fix ? "Úprava popisku použita" : "Korektura hotová", r.cost, p.path);
       $("ta").value = S.saved; draftClear(); S.fixText = "";
       record({ t: "caption", path: p.path, before, after: { c: r.caption, s: "ai", t: r.title } });
     } finally { S.aiWorking = false; }
@@ -1079,7 +1239,7 @@ function guardLeave() {
     const p = S.cur;
     if (!p || !S.ai || !S.ai.hasKey) return resolve(true);
     const text = $("ta").value.trim();
-    if (!S.fixText && !(isDirty() && text)) return resolve(true);
+    if (!S.fixText) return resolve(true); // jen nadiktovaný/napsaný text: neptat se, korekturu lze udělat po návratu
     const fix = !!S.fixText;
     modal(`<h3>${fix ? "Úprava ještě nebyla použita" : "Text ještě neprošel korekturou"}</h3>
       <p>${fix ? "Nadiktovaný pokyn k úpravě se zatím nepoužil." : "Chcete z něj nejdřív nechat udělat pěkný popisek?"}</p>
@@ -1095,20 +1255,29 @@ function guardLeave() {
 }
 
 /* ---------- nastavení AI (správce) ---------- */
+const USAGE_NAMES = { prepis: "Přepis řeči (diktování)", korektura: "Korektura popisku", uprava: "Hlasová úprava popisku", poloha: "Zjistit polohu", hledani: "Hledání ve Čtení" };
+function usageHtml(a) {
+  const k = a.byKind || [], m = a.byMonth || [];
+  if (!k.length) return `<p class="hintline">Statistika útraty se začne sbírat od teď (starší útrata není rozepsaná).</p>`;
+  const row = (n, c, v) => `<tr><td>${esc(n)}</td><td>${c}×</td><td>${fmtKc(v)}</td></tr>`;
+  return `<div class="statbox"><b>Za co se utrácelo</b><table>${k.map(x => row(USAGE_NAMES[x.name] || x.name, x.count, x.cost)).join("")}</table></div>
+    <div class="statbox"><b>Po měsících</b><table>${m.map(x => row(x.name, x.count, x.cost)).join("")}</table></div>`;
+}
 function aiSection() {
   const a = S.ai || {};
   return `<h2>Diktování a korektura (AI přes OpenRouter)</h2>
     <p>Klíč se ukládá šifrovaně jen v tomto počítači. Do cloudu jde jen zvuk diktátu a text. Fotka (jen zmenšený náhled) jen po stisku „Zjistit polohu“.</p>
     <label>Klíč OpenRouter <input type="text" id="aiKey" autocomplete="off" placeholder="${a.hasKey ? "zadán (" + esc(a.keyHint || "") + ") – nový klíč přepíše starý" : "sk-or-…"}"></label>
     <div class="row"><button class="b small solid" id="aiKeySave">Uložit klíč</button>${a.hasKey ? `<button class="b small" id="aiKeyDel">Odebrat klíč</button>` : ""}</div>
-    <label>Model pro korekturu <select id="aiText"><option value="">Výchozí (${esc(a.defaultTextModel || "")})</option></select></label>
+    <label>Model pro korekturu <select id="aiText"><option value="">Výchozí (levný, automaticky)</option></select></label>
     <label>Model pro přepis řeči <select id="aiAudio"><option value="">Automaticky (nejvhodnější dostupný)</option></select></label>
     <label>Slovníček jmen a míst <textarea id="aiGloss" rows="3" placeholder="např. Jarka, strýc Pepa, Ngorongoro, Masai Mara, Kilimandžáro">${esc(a.glossary || "")}</textarea></label>
     <div class="channels"><b>Délka popisku</b>
       ${[["kratky", "Krátký (jedna věta)"], ["stredni", "Střední (1–3 věty)"], ["delsi", "Delší (3–5 vět)"]].map(([v, l]) =>
         `<label class="toggle" style="font-weight:400"><input type="radio" name="aiLen" value="${v}" ${a.captionLength === v ? "checked" : ""}> ${l}</label>`).join("")}</div>
+    <label class="toggle" style="font-weight:400"><input type="checkbox" id="aiAutoLoc" ${autoLocateOn() ? "checked" : ""}> Zjišťovat polohu automaticky u fotek s popiskem (posílá zmenšenou fotku do AI)</label>
     <div class="row"><button class="b small solid" id="aiSave">Uložit nastavení AI</button></div>
-    <p>Zatím utraceno za AI: <b>${(a.costUsd || 0).toFixed(3)} $</b></p>`;
+    <p>Zatím utraceno za AI: <b>${fmtKc(a.costUsd || 0)}</b></p>${usageHtml(a)}`;
 }
 async function wireAiSection() {
   const a = S.ai || {};
@@ -1118,6 +1287,7 @@ async function wireAiSection() {
     try { await saveAi({ key: k }); toast("Klíč je uložený."); openSettings(); } catch (e) { fail(e); }
   };
   if ($("aiKeyDel")) $("aiKeyDel").onclick = async () => { try { await saveAi({ key: "" }); toast("Klíč je odebraný."); openSettings(); } catch (e) { fail(e); } };
+  $("aiAutoLoc").onchange = e => { try { localStorage.setItem("autoLocate", e.target.checked ? "1" : "0"); } catch { } };
   $("aiSave").onclick = async () => {
     const len = document.querySelector("[name=aiLen]:checked");
     try {
@@ -1127,16 +1297,22 @@ async function wireAiSection() {
   };
   try {
     const m = await api("GET", "/api/ai/models");
-    const fill = (sel, list, chosen) => {
+    const nm = id => (id || "").split("/").pop();
+    const fill = (sel, list, chosen, perUse) => {
       for (const x of list) {
         const o = document.createElement("option"); o.value = x.id;
-        o.textContent = `${x.name}${x.completionPricePerM != null ? ` – ${x.promptPricePerM.toFixed(2)} / ${x.completionPricePerM.toFixed(2)} $ za 1M tokenů` : ""}`;
+        o.textContent = `${nm(x.id)} – ${perUse(x)}`;
         sel.append(o);
       }
       if (chosen && ![...sel.options].some(o => o.value === chosen)) { const o = document.createElement("option"); o.value = o.textContent = chosen; sel.append(o); }
       sel.value = chosen || "";
     };
-    fill($("aiText"), m.text, a.textModel); fill($("aiAudio"), m.audio, a.audioModel);
+    // orientační cena: přepis = 1 minuta řeči (~1 900 zvukových tokenů + ~250 slov výstupu), korektura = jeden popisek (~1 500 vstup, ~150 výstup)
+    const kc = usd => fmtKc(usd);
+    const audioCost = x => ((x.audioPricePerM ?? x.promptPricePerM) * 1920 + x.completionPricePerM * 350) / 1e6;
+    const textCost = x => (x.promptPricePerM * 1500 + x.completionPricePerM * 150) / 1e6;
+    S.activeModels = { text: m.activeText, audio: m.activeAudio }; renderModelTag();
+    fill($("aiText"), m.text, a.textModel, x => `≈ ${kc(textCost(x))} za popisek`); fill($("aiAudio"), m.audio, a.audioModel, x => `≈ ${kc(audioCost(x))} za minutu řeči`);
   } catch { toast("Seznam modelů se nepodařilo načíst (není připojení k internetu?).", null, 5000); }
 }
 
@@ -1182,12 +1358,18 @@ async function openSettings() {
 }
 /** Příkazy z kláves F13–F18 (Stream Deck, specifikace 2.16.1). Chovají se přesně jako stisk tlačítka na obrazovce,
  *  fungují i při kurzoru v poli popisku. Zakázané tlačítko nic neudělá. */
-const COMMANDS = { prev: "prev", mic: "mic", next: "next", undo: "undo", skip: "skip", ok: "ok" };
+const COMMANDS = { prev: "prev", mic: "mic", next: "next", undo: "undo", skip: "skip", ok: "locate" };
 /** Stav tlačítek pro doplněk Stream Decku (živá tlačítka): co je zašedlé, nahrávání s časem. Posílá se jen změna. */
 let deckLast = "";
 /** Korektura na Stream Decku: u fotky s textem převezme tlačítko „Bez popisku“ (to u textu stejně nedává smysl). */
 const deckAiOn = () => !$("aiRow").hidden && !!S.cur && !noCaption();
-function deckAi() { return deckAiOn() ? { t: $("aiT").textContent, on: !$("ai").disabled } : null; }
+function deckAi() { return deckAiOn() ? { t: $("aiT").textContent, on: !$("ai").disabled, done: corrDone() } : null; }
+/** Ikona a barva volby v okně na Stream Decku: zelená = potvrdit/dobře, modrá = upravit, oranžová = přepsat, červená = smazat, šedá = ponechat/zavřít. */
+const DECK_LOOK = {
+  ai: { i: "ai", c: "green" }, use: { i: "pin", c: "green" }, use0: { i: "pin", c: "green" }, use1: { i: "pin", c: "blue" }, use2: { i: "pin", c: "amber" }, edit: { i: "pen", c: "blue" }, over: { i: "redo", c: "amber" },
+  keep: { i: "keep", c: "grey" }, leave: { i: "keep", c: "grey" }, no: { i: "keep", c: "grey" }, stay: { i: "back", c: "grey" }, back: { i: "back", c: "grey" },
+  yes: { i: "trash", c: "red" }, del: { i: "trash", c: "red" }, bin: { i: "trash", c: "red" }, rot: { i: "redo", c: "blue" }, next: { i: "next", c: "blue" },
+};
 function deckState() {
   const on = id => !$(id).disabled;
   const opts = [...$("modalHost").querySelectorAll("[data-a]")].slice(0, 6);
@@ -1195,10 +1377,17 @@ function deckState() {
   const st = { open: true, view: opts.length ? "dialog" : blocked ? "other" : S.view === "work" ? "work" : "read" };
   if (st.view === "dialog") {
     // okno s volbami: volby se objeví na tlačítkách Stream Decku (v pořadí zleva doprava, shora dolů)
-    st.opts = opts.map(b => ({ t: b.dataset.k || b.textContent.trim().split(/\s+/).slice(0, 2).join(" "), k: b.classList.contains("danger") ? "danger" : b.classList.contains("solid") ? "solid" : "" }));
+    st.opts = opts.map(b => {
+      const look = DECK_LOOK[b.dataset.a] || {};
+      const closeBtn = b.dataset.k === "Zavřít";
+      return { t: b.dataset.k || b.textContent.trim().split(/\s+/).slice(0, 2).join(" "),
+        k: b.classList.contains("danger") ? "danger" : b.classList.contains("solid") ? "solid" : "",
+        i: closeBtn ? "close" : look.i || (b.classList.contains("danger") ? "trash" : b.classList.contains("solid") ? "ok" : "close"),
+        c: closeBtn ? "grey" : look.c || (b.classList.contains("danger") ? "red" : b.classList.contains("solid") ? "green" : "grey") };
+    });
   } else if (st.view === "work") {
     Object.assign(st, { prev: on("prev"), next: on("next"), undo: on("undo"), skip: on("skip"), ok: on("ok"),
-      okLast: !!S.cur && !neighbour(1), nocap: noCaption(), ai: deckAi(), busy: !!(S.busy || S.aiWorking) });
+      okLast: !!S.cur && !neighbour(1), nocap: noCaption(), ai: deckAi(), busy: !!(S.busy || S.aiWorking), locate: on("locate"), locating: !!S.locating });
     st.mic = $("aiRow").hidden ? "none" : R.on ? "rec" : R.pending ? "wait" : on("mic") ? "ready" : "off";
     if (R.on) st.sec = Math.floor((performance.now() - R.started) / 1000);
   } else if (st.view === "read" && typeof B !== "undefined" && B.reader?.album.photos && !B.intro) {
@@ -1244,7 +1433,7 @@ function command(name) {
     if (typeof B !== "undefined" && B.reader?.album.photos && !B.intro && (name === "prev" || name === "next")) readerStep(name === "prev" ? -1 : 1);
     return;
   }
-  if (name === "mic" && $("aiRow").hidden) { toast("Diktování není zapnuté – chybí klíč AI v nastavení."); return; }
+  if ((name === "mic" || name === "ok") && $("aiRow").hidden) { toast("Diktování není zapnuté – chybí klíč AI v nastavení."); return; }
   const button = $(COMMANDS[name]);
   // během ukládání (síťový disk) je tlačítko chvíli zamčené – stisk se nezahodí, provede se hned po dokončení
   if (button.disabled) { if (S.busy || S.aiWorking) S.queued = { name, at: Date.now() }; return; }
@@ -1255,7 +1444,7 @@ window.fotoalbum = {
   requestClose,
   showSettings: openSettings,
   // volá Windows aplikace po zkopírování fotek z karty – strom složek se obnoví
-  refreshFolders: () => { if (S.state && S.state.configured && !$("work").hidden) loadTree().then(() => { if (S.view !== "work") loadAlbums(); }).then(() => toast("Z karty přibyly nové fotky – najdete je ve stromu složek.")).catch(() => {}); },
+  refreshFolders: () => { if (S.state && S.state.configured && !$("work").hidden) loadTree(true).then(() => { if (S.view !== "work") loadAlbums(); }).then(() => toast("Z karty přibyly nové fotky – najdete je ve stromu složek.")).catch(() => {}); },
 };
 
 /* ---------- události ---------- */
@@ -1263,7 +1452,7 @@ $("prev").onclick = $("pL").onclick = () => step(-1);
 $("next").onclick = $("pR").onclick = () => step(1);
 $("skip").onclick = skipPhoto;
 $("mic").onclick = toggleDictation;
-$("locate").onclick = locatePhoto;
+$("locate").onclick = () => locatePhoto(false);
 $("ok").onclick = approveOrCorrect;
 $("ai").onclick = async () => { if (R.on) await recStop(); if (R.pending) await R.queue; if ($("ta").value.trim() || S.fixText) improveCaption(); };
 $("rawBtn").onclick = () => { S.showRaw = !S.showRaw; renderCaption(false); };
@@ -1296,6 +1485,7 @@ $("folderSort").onchange = e => {
 };
 $("ta").addEventListener("input", () => {
   if (!S.cur) return;
+  autoLocate();
   draftSave(S.cur.path, $("ta").value); // jen pojistka pro nečekané zavření, neukládá se do fotky
   renderCaption(false); renderButtons();
 });

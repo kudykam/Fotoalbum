@@ -35,6 +35,8 @@ public sealed class PhotoRecord
     public string CaptionSource { get; set; } = Core.CaptionSource.File;
     /// <summary>Krátký nadpis od AI (null = první věta popisku).</summary>
     public string? Title { get; set; }
+    /// <summary>Nadpis zadal uživatel (např. místo) – nemění se korekturou ani změnou popisku.</summary>
+    public bool TitleLocked { get; set; }
 
     public PhotoStatus Status =>
         MarkedDelete ? PhotoStatus.MarkedDelete
@@ -55,7 +57,7 @@ public sealed record HistoryEntry(long Id, string Caption, bool IsDraft, string 
 /// </summary>
 public sealed class CatalogDb : IDisposable
 {
-    private const int SchemaVersion = 3;
+    private const int SchemaVersion = 6;
     private static readonly TimeSpan HistoryMergeWindow = TimeSpan.FromSeconds(60);
     private readonly SqliteConnection _db;
     private readonly object _lock = new();
@@ -81,7 +83,142 @@ public sealed class CatalogDb : IDisposable
         }
         if (version < 3)
             Exec("CREATE TABLE IF NOT EXISTS album_intros(path TEXT PRIMARY KEY COLLATE NOCASE, intro TEXT NOT NULL)");
+        if (version < 4)
+            Exec("CREATE TABLE IF NOT EXISTS photo_places(path TEXT PRIMARY KEY COLLATE NOCASE, folder TEXT NOT NULL COLLATE NOCASE, place TEXT NOT NULL, date_taken TEXT NULL)");
+        if (version < 5)
+        {
+            Exec("ALTER TABLE photos ADD COLUMN title_locked INTEGER NOT NULL DEFAULT 0");
+            Exec("CREATE TABLE IF NOT EXISTS ai_usage(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, kind TEXT NOT NULL, model TEXT NOT NULL, cost REAL NOT NULL)");
+        }
+        if (version < 6)
+            Exec("CREATE TABLE IF NOT EXISTS photo_cost(path TEXT PRIMARY KEY COLLATE NOCASE, usd REAL NOT NULL)");
         Exec($"PRAGMA user_version={SchemaVersion}");
+    }
+
+    /// <summary>Připočte cenu AI dotazu (v dolarech) k fotce a vrátí součet za fotku.</summary>
+    public double AddPhotoCost(string path, double usd)
+    {
+        lock (_lock)
+        {
+            using (var cmd = _db.CreateCommand())
+            {
+                cmd.CommandText = "INSERT INTO photo_cost(path, usd) VALUES($p,$u) ON CONFLICT(path) DO UPDATE SET usd=usd+$u";
+                cmd.Parameters.AddWithValue("$p", path); cmd.Parameters.AddWithValue("$u", usd);
+                cmd.ExecuteNonQuery();
+            }
+            return GetPhotoCost(path);
+        }
+    }
+
+    public double GetPhotoCost(string path)
+    {
+        lock (_lock)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "SELECT usd FROM photo_cost WHERE path=$p";
+            cmd.Parameters.AddWithValue("$p", path);
+            return cmd.ExecuteScalar() is double d ? d : 0;
+        }
+    }
+
+    public void AddUsage(string kind, string model, double cost)
+    {
+        lock (_lock)
+        {
+            using var cmd = Cmd("INSERT INTO ai_usage(ts, kind, model, cost) VALUES($t,$k,$m,$c)",
+                ("$t", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")), ("$k", kind), ("$m", model), ("$c", cost));
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>Útrata za AI: po druzích (počet, součet) a po měsících.</summary>
+    public (List<(string Kind, int Count, double Cost)> ByKind, List<(string Month, int Count, double Cost)> ByMonth) GetUsage()
+    {
+        lock (_lock)
+        {
+            var kinds = new List<(string, int, double)>();
+            using (var cmd = Cmd("SELECT kind, COUNT(*), SUM(cost) FROM ai_usage GROUP BY kind ORDER BY SUM(cost) DESC"))
+            using (var r = cmd.ExecuteReader()) while (r.Read()) kinds.Add((r.GetString(0), (int)r.GetInt64(1), r.GetDouble(2)));
+            var months = new List<(string, int, double)>();
+            using (var cmd = Cmd("SELECT substr(ts,1,7), COUNT(*), SUM(cost) FROM ai_usage GROUP BY substr(ts,1,7) ORDER BY 1 DESC LIMIT 12"))
+            using (var r = cmd.ExecuteReader()) while (r.Read()) months.Add((r.GetString(0), (int)r.GetInt64(1), r.GetDouble(2)));
+            return (kinds, months);
+        }
+    }
+
+    /// <summary>Nadpis fotky zadaný uživatelem (např. místo): trvá, i když se popisek změní. Null = zrušit.</summary>
+    public PhotoRecord SetTitle(string path, string? title)
+    {
+        lock (_lock)
+        {
+            var rec = GetOrCreate(path);
+            rec.Title = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
+            rec.TitleLocked = rec.Title is not null;
+            Upsert(rec);
+            // vynutí zápis do souboru (i když se popisek nezměnil)
+            using var cmd = Cmd("UPDATE photos SET file_caption=$s WHERE path=$p", ("$s", "\u0001"), ("$p", path));
+            cmd.ExecuteNonQuery();
+            return rec;
+        }
+    }
+
+    /// <summary>Smaže všechno, co o fotce program vytvořil: popisek, název, diktát, místo, cenu AI i značku „bez popisku“.
+    /// Starý popisek zůstane v historii popisků. Soubor se přepíše (vymažou se metadata).</summary>
+    public PhotoRecord ResetPhoto(string path)
+    {
+        lock (_lock)
+        {
+            var rec = GetOrCreate(path);
+            rec.Title = null; rec.TitleLocked = false; rec.Skip = false;
+            Upsert(rec);
+            SaveCaption(path, "", false, "smazano", CaptionSource.Manual, null, "");
+            rec = GetOrCreate(path);
+            rec.Title = null; rec.TitleLocked = false; rec.RawDictation = "";
+            Upsert(rec);
+            using (var c1 = Cmd("DELETE FROM photo_places WHERE path=$p", ("$p", path))) c1.ExecuteNonQuery();
+            using (var c2 = Cmd("DELETE FROM photo_cost WHERE path=$p", ("$p", path))) c2.ExecuteNonQuery();
+            using (var c3 = Cmd("UPDATE photos SET file_caption=$s WHERE path=$p", ("$s", "\u0001"), ("$p", path))) c3.ExecuteNonQuery();
+            return rec;
+        }
+    }
+
+    /// <summary>Místo potvrzené uživatelem u fotky (pomáhá AI určit polohu okolních fotek).</summary>
+    public void SavePlace(string path, string folder, string place, string? dateTaken)
+    {
+        lock (_lock)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "INSERT INTO photo_places(path, folder, place, date_taken) VALUES($p,$f,$pl,$d) ON CONFLICT(path) DO UPDATE SET folder=$f, place=$pl, date_taken=$d";
+            cmd.Parameters.AddWithValue("$p", path); cmd.Parameters.AddWithValue("$f", folder);
+            cmd.Parameters.AddWithValue("$pl", place); cmd.Parameters.AddWithValue("$d", (object?)dateTaken ?? DBNull.Value);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public bool HasPlace(string path)
+    {
+        lock (_lock)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "SELECT 1 FROM photo_places WHERE path=$p";
+            cmd.Parameters.AddWithValue("$p", path);
+            return cmd.ExecuteScalar() != null;
+        }
+    }
+
+    /// <summary>Už určená místa v téže složce a pod nadřazenou složkou: (složka, místo, datum).</summary>
+    public List<(string Folder, string Place, string? Date)> GetPlaces(string folder, string parent)
+    {
+        lock (_lock)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "SELECT folder, place, date_taken FROM photo_places WHERE folder=$f OR (length($p)>0 AND folder LIKE $p || '/%') LIMIT 2000";
+            cmd.Parameters.AddWithValue("$f", folder); cmd.Parameters.AddWithValue("$p", parent);
+            using var r = cmd.ExecuteReader();
+            var list = new List<(string, string, string?)>();
+            while (r.Read()) list.Add((r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2)));
+            return list;
+        }
     }
 
     private void CreateV1()
@@ -200,7 +337,7 @@ public sealed class CatalogDb : IDisposable
                 {
                     rec.Caption = cleaned;
                     rec.CaptionSource = CaptionSource.File;
-                    rec.Title = null;
+                    rec.Title = null; rec.TitleLocked = false;
                     AddHistoryLocked(path, cleaned, false, "soubor", merge: false);
                 }
             }
@@ -220,6 +357,7 @@ public sealed class CatalogDb : IDisposable
         {
             var rec = GetOrCreate(path);
             caption = caption.Replace("\r\n", "\n").TrimEnd();
+            if (rec.TitleLocked) title = rec.Title;
             if (rec.Caption == caption && rec.IsDraft == isDraft && rec.CaptionSource == captionSource && rec.Title == title
                 && (rawDictation is null || rec.RawDictation == rawDictation)) return rec;
             if (rawDictation is not null) rec.RawDictation = rawDictation.Trim();
@@ -508,11 +646,11 @@ public sealed class CatalogDb : IDisposable
     {
         using var cmd = Cmd("""
             INSERT INTO photos(path, caption, is_draft, raw_dictation, skip, marked_delete, rotation, everyday, date_taken,
-                               file_size, file_mtime, imported, file_caption, write_error, updated_at, caption_source, title)
-            VALUES($path,$caption,$draft,$raw,$skip,$del,$rot,$every,$date,$size,$mtime,$imp,$fcap,$err,$now,$src,$title)
+                               file_size, file_mtime, imported, file_caption, write_error, updated_at, caption_source, title, title_locked)
+            VALUES($path,$caption,$draft,$raw,$skip,$del,$rot,$every,$date,$size,$mtime,$imp,$fcap,$err,$now,$src,$title,$tl)
             ON CONFLICT(path) DO UPDATE SET caption=$caption, is_draft=$draft, raw_dictation=$raw, skip=$skip,
               marked_delete=$del, rotation=$rot, everyday=$every, date_taken=$date, file_size=$size, file_mtime=$mtime,
-              imported=$imp, file_caption=$fcap, write_error=$err, updated_at=CASE WHEN $preserve THEN photos.updated_at ELSE $now END, caption_source=$src, title=$title
+              imported=$imp, file_caption=$fcap, write_error=$err, updated_at=CASE WHEN $preserve THEN photos.updated_at ELSE $now END, caption_source=$src, title=$title, title_locked=$tl
             """,
             ("$path", p.Path), ("$caption", p.Caption), ("$draft", p.IsDraft ? 1 : 0), ("$raw", p.RawDictation),
             ("$skip", p.Skip ? 1 : 0), ("$del", p.MarkedDelete ? 1 : 0), ("$rot", p.Rotation),
@@ -520,7 +658,7 @@ public sealed class CatalogDb : IDisposable
             ("$date", (object?)p.DateTaken ?? DBNull.Value), ("$size", p.FileSize), ("$mtime", p.FileMtime),
             ("$imp", p.Imported ? 1 : 0), ("$fcap", (object?)p.FileCaption ?? DBNull.Value),
             ("$err", (object?)p.WriteError ?? DBNull.Value), ("$now", DateTime.UtcNow.ToString("O")),
-            ("$preserve", preserveTimestamp), ("$src", p.CaptionSource), ("$title", (object?)p.Title ?? DBNull.Value));
+            ("$preserve", preserveTimestamp), ("$src", p.CaptionSource), ("$title", (object?)p.Title ?? DBNull.Value), ("$tl", p.TitleLocked ? 1 : 0));
         cmd.ExecuteNonQuery();
     }
 
@@ -542,6 +680,7 @@ public sealed class CatalogDb : IDisposable
         WriteError = r.IsDBNull(r.GetOrdinal("write_error")) ? null : r.GetString(r.GetOrdinal("write_error")),
         CaptionSource = r.GetString(r.GetOrdinal("caption_source")),
         Title = r.IsDBNull(r.GetOrdinal("title")) ? null : r.GetString(r.GetOrdinal("title")),
+        TitleLocked = r.GetInt64(r.GetOrdinal("title_locked")) == 1,
     };
 
     private SqliteCommand Cmd(string sql, params (string Name, object Value)[] ps)
