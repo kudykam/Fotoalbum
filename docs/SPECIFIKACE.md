@@ -312,6 +312,8 @@ Na přání uživatele (12. 12. 2026): (1) Když AI zrovna přepisuje diktát ne
 
 Doplnění téhož dne: (3) Když v programu vyskočí **okno s volbami**, volby se objeví na tlačítkách Stream Decku (v pořadí zleva doprava, shora dolů, červeně nebezpečná volba, nepoužitá tlačítka zešedlá) a stisk tlačítka = klik na volbu. (4) **Stream Deck:** tlačítko Schválit je u fotky bez popisku modré s textem „Další bez popisku“. (5) **Korektura nesmí nic domýšlet:** délka popisku je jen horní hranice, album a datum se do popisku nepíšou, dokud je nikdo nezadiktoval, a nepíšou se věty o tom, co v diktátu chybí.
 
+Změna téhož dne (nahrazuje „korektura proběhne sama“ z 2.16.1): (6) **Diktovat jen přepisuje.** Slova se do pole vkládají co nejrychleji (úseky řeči se přepisují souběžně, dělí se už po krátké pauze). Nahrávání lze zastavit a spustit znovu pro doplnění textu; **korekturu AI dělá až tlačítko Korektura**. Na Stream Decku má Korekturu tlačítko „Bez popisku“, jakmile má fotka text (u prázdné fotky zůstává Bez popisku). (7) **Dvě volby v okně jsou na Stream Decku pod sebou** (prostřední sloupec).
+
 #### 2.16.3 Pořadí etap
 1. Klávesy F13–F18 + profil pro Stream Deck (vyzkoušet se Stream Deck Mobile v telefonu).
 2. Místo z GPS offline: zobrazení v poli popisku, zápis jako nadpis, úprava korektury.

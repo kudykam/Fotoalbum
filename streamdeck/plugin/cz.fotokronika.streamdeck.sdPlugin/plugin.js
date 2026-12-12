@@ -36,6 +36,7 @@ const SYMBOL = {
   undo: (x, y) => `<path ${sw(7)} d="M${x + 2} ${y - 14}A20 20 0 0 1 ${x + 2} ${y + 26}L${x - 6} ${y + 26}M${x + 2} ${y - 14}L${x - 22} ${y - 14}M${x - 10} ${y - 27}L${x - 23} ${y - 14}L${x - 10} ${y - 1}"/>`,
   skip: (x, y) => `<circle ${sw(6)} cx="${x}" cy="${y}" r="26"/><path ${sw(7)} d="M${x - 13} ${y}L${x + 13} ${y}"/>`,
   ok: (x, y) => `<path ${sw(11)} d="M${x - 22} ${y}L${x - 6} ${y + 16}L${x + 24} ${y - 18}"/>`,
+  ai: (x, y) => `<path d="M${x} ${y - 28}L${x + 7} ${y - 7}L${x + 28} ${y}L${x + 7} ${y + 7}L${x} ${y + 28}L${x - 7} ${y + 7}L${x - 28} ${y}L${x - 7} ${y - 7}Z" fill="currentColor"/>`,
   dot: (x, y) => `<circle cx="${x}" cy="${y}" r="13" fill="currentColor"/>`,
 };
 const paint = (svg, color) => svg.replaceAll("currentColor", color);
@@ -75,7 +76,7 @@ function look(action, s) {
   const work = s && s.open && s.view === "work", read = s && s.open && s.view === "read";
   const live = s && s.open;
   if (s && s.open && s.view === "dialog") {
-    const o = (s.opts || [])[SLOT[action]];
+    const opts = s.opts || [], idx = (opts.length === 2 ? [1, 4] : [0, 1, 2, 3, 4, 5]).indexOf(SLOT[action]), o = idx >= 0 ? opts[idx] : null;
     return o ? { style: o.k === "danger" ? "danger" : o.k === "solid" ? "ok" : "plain", label: wrap(o.t), center: true } : { style: "off", label: "" };
   }
   const enabled = flag => !live || (s[flag] ?? false);
@@ -83,7 +84,10 @@ function look(action, s) {
     case "prev": return { style: enabled("prev") && (work || read || !live) ? "plain" : "off", symbol: "prev", label: "Předchozí" };
     case "next": return { style: enabled("next") && (work || read || !live) ? "plain" : "off", symbol: "next", label: "Další" };
     case "undo": return { style: !live || (work && s.undo) ? "plain" : "off", symbol: "undo", label: "Zpět" };
-    case "skip": return { style: !live || (work && s.skip) ? "skip" : "off", symbol: "skip", label: "Bez\npopisku" };
+    case "skip":
+      if (work && s.ai) return s.ai.t === "Upravuji…" ? { style: "wait", big: "Upravuji…", label: "" }
+        : { style: s.ai.on ? "mic" : "off", symbol: "ai", label: s.ai.t.replace(/ /, "\n") };
+      return { style: !live || (work && s.skip) ? "skip" : "off", symbol: "skip", label: "Bez\npopisku" };
     case "ok":
       if (work && s.busy) return { style: "ok", big: "Ukládám…", label: "" };
       if (work && s.nocap && s.ok) return { style: "blue", symbol: "skip", label: s.okLast ? "Bez popisku" : "Další\nbez popisku" };

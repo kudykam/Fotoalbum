@@ -796,7 +796,7 @@ function renderButtons() {
   const nocap = noCaption();
   $("ok").classList.toggle("nocap", nocap);
   $("okT").textContent = nocap ? (neighbour(1) ? "Další – bez popisku" : "Bez popisku (poslední fotka)") : p && !neighbour(1) ? "Schválit (poslední fotka)" : "Schválit a další fotka";
-  $("hint").textContent = folderMetadataLoading ? "Načítám metadata pro úpravy popisků…" : R.on ? "Až domluvíte, stiskněte Zastavit – korektura proběhne sama." : "Text můžete kdykoli psát nebo opravovat přímo v poli.";
+  $("hint").textContent = folderMetadataLoading ? "Načítám metadata pro úpravy popisků…" : R.on ? "Až domluvíte, stiskněte Zastavit. Pak můžete psát, znovu diktovat nebo dát Korekturu." : "Text můžete kdykoli psát nebo opravovat přímo v poli.";
   if (R.on) { $("prev").disabled = $("next").disabled = $("skip").disabled = $("undo").disabled = $("redo").disabled = true; }
 }
 
@@ -914,7 +914,7 @@ function onAudio(d) {
   R.buf.push(copy); R.len += copy.length;
   const sec = R.len / R.ctx.sampleRate;
   // úsek se odešle v pauze řeči (nebo nejpozději po 12 s), aby se nedělila slova
-  if ((sec >= 3 && now - R.lastVoice > 700) || sec >= 12) flushSegment();
+  if ((sec >= 1.5 && now - R.lastVoice > 600) || sec >= 8) flushSegment();
 }
 /** Čekání na přepis: ukáže, jak dlouho už trvá (na pomalém internetu to může být i minuta). */
 let pendTick = null;
@@ -937,10 +937,13 @@ function flushSegment() {
   if (!voiced) return; // ticho a šum se neposílají
   const wav = encodeWav(chunks, len, rate);
   R.pending++; watchPending(); renderCaption(false); renderButtons();
+  // dotaz odejde hned (úseky se přepisují souběžně), text se do pole vkládá ve správném pořadí
+  const prev0 = receive ? receive.value : mode === "fix" ? (S.fixText || "") : $("ta").value;
+  const call = api("POST", "/api/ai/transcribe", { audio: wav, previous: prev0 });
+  call.catch(() => { });
   R.queue = R.queue.then(async () => {
     try {
-      const prev = receive ? receive.value : mode === "fix" ? (S.fixText || "") : $("ta").value;
-      const r = await api("POST", "/api/ai/transcribe", { audio: wav, previous: prev });
+      const r = await call;
       if (receive) {
         if (r.text && !isRepeat(r.text, receive.value)) {
           receive.value = [receive.value, r.text].filter(Boolean).join(" ");
@@ -955,24 +958,15 @@ function flushSegment() {
 }
 /* ---------- schválení ---------- */
 /** Schválit text (případně použít nadiktovaný pokyn) a přejít na další fotku – bez dotazu na korekturu. */
-/** Zastavit diktování a hned udělat korekturu (specifikace 2.16.1) – děda nemusí mačkat Korekturu. */
-async function stopAndCorrect() {
-  if (!R.on) return;
-  const receive = !!R.receive;
-  R.autoFix = true;
-  try { await recStop(); } finally { R.autoFix = false; }
-  if (receive || !S.ai || !S.ai.hasKey) return;
-  if (S.fixText || (isDirty() && $("ta").value.trim())) await improveCaption();
-}
 /** Fotka nemá žádný popisek a nic se nediktuje ani nepřepisuje: hlavní tlačítko pak označí fotku „bez popisku“ (2.16.5). */
 function noCaption() {
   const p = S.cur;
   return !!p && p.status !== "del" && !$("ta").value.trim() && !S.fixText && !R.on && !R.pending && !S.aiWorking;
 }
-/** Diktovat: 1. stisk nahrává, 2. stisk zastaví a udělá korekturu. */
-function toggleDictation() { return R.on ? stopAndCorrect() : recStart(); }
-/** Schválit a další: během nahrávání nejdřív zastaví a udělá korekturu, uloží až další stisk. */
-function approveOrCorrect() { return noCaption() ? skipPhoto() : R.on && !R.receive ? stopAndCorrect() : approveAndNext(); }
+/** Diktovat: 1. stisk nahrává, 2. stisk zastaví. Text jen přepisuje co nejrychleji; korekturu dělá zvlášť tlačítko Korektura (2.16.5). */
+function toggleDictation() { return R.on ? recStop() : recStart(); }
+/** Schválit a další: během nahrávání jen zastaví nahrávání, uloží až další stisk. */
+function approveOrCorrect() { return noCaption() ? skipPhoto() : R.on && !R.receive ? recStop() : approveAndNext(); }
 async function approveAndNext() {
   if (!S.cur || S.busy) return;
   if (R.on) await recStop();
@@ -1191,6 +1185,9 @@ async function openSettings() {
 const COMMANDS = { prev: "prev", mic: "mic", next: "next", undo: "undo", skip: "skip", ok: "ok" };
 /** Stav tlačítek pro doplněk Stream Decku (živá tlačítka): co je zašedlé, nahrávání s časem. Posílá se jen změna. */
 let deckLast = "";
+/** Korektura na Stream Decku: u fotky s textem převezme tlačítko „Bez popisku“ (to u textu stejně nedává smysl). */
+const deckAiOn = () => !$("aiRow").hidden && !!S.cur && !noCaption();
+function deckAi() { return deckAiOn() ? { t: $("aiT").textContent, on: !$("ai").disabled } : null; }
 function deckState() {
   const on = id => !$(id).disabled;
   const opts = [...$("modalHost").querySelectorAll("[data-a]")].slice(0, 6);
@@ -1201,7 +1198,7 @@ function deckState() {
     st.opts = opts.map(b => ({ t: b.dataset.k || b.textContent.trim().split(/\s+/).slice(0, 2).join(" "), k: b.classList.contains("danger") ? "danger" : b.classList.contains("solid") ? "solid" : "" }));
   } else if (st.view === "work") {
     Object.assign(st, { prev: on("prev"), next: on("next"), undo: on("undo"), skip: on("skip"), ok: on("ok"),
-      okLast: !!S.cur && !neighbour(1), nocap: noCaption(), busy: !!(S.busy || S.aiWorking) });
+      okLast: !!S.cur && !neighbour(1), nocap: noCaption(), ai: deckAi(), busy: !!(S.busy || S.aiWorking) });
     st.mic = $("aiRow").hidden ? "none" : R.on ? "rec" : R.pending ? "wait" : on("mic") ? "ready" : "off";
     if (R.on) st.sec = Math.floor((performance.now() - R.started) / 1000);
   } else if (st.view === "read" && typeof B !== "undefined" && B.reader?.album.photos && !B.intro) {
@@ -1217,11 +1214,15 @@ function sendDeck() {
 }
 setInterval(() => { try { sendDeck(); } catch { } }, 400);
 
+/** Dvě volby v okně jsou na Stream Decku pod sebou (prostřední sloupec), jinak v pořadí tlačítek. */
+const dlgSlots = n => n === 2 ? [1, 4] : [0, 1, 2, 3, 4, 5];
+const dlgIndex = (n, slot) => dlgSlots(n).indexOf(slot);
 function command(name) {
   const dlg = [...$("modalHost").querySelectorAll("[data-a]")];
-  if (COMMANDS[name] && dlg.length) { dlg[Object.keys(COMMANDS).indexOf(name)]?.click(); return; } // okno s volbami: tlačítko = volba
+  if (COMMANDS[name] && dlg.length) { dlg[dlgIndex(dlg.length, Object.keys(COMMANDS).indexOf(name))]?.click(); return; } // okno s volbami: tlačítko = volba
   if (!COMMANDS[name] || $("modalHost").innerHTML || $("work").hidden || !$("setup").hidden) return;
   closeMenu(); $("folderMenu").hidden = true;
+  if (name === "skip" && S.view === "work" && deckAiOn()) { if (!$("ai").disabled) $("ai").click(); return; }
   if (S.view !== "work") {
     // Čtení: jen listování
     if (typeof B !== "undefined" && B.reader?.album.photos && !B.intro && (name === "prev" || name === "next")) readerStep(name === "prev" ? -1 : 1);
