@@ -6,11 +6,13 @@ Ikony mají stejné barvy a symboly jako tlačítka v Pracovně.
 Spuštění (potřeba Python 3 + Pillow, ve Windows kvůli písmu Segoe UI):
     python streamdeck/vytvor_profil.py                 # Stream Deck Mini
     python streamdeck/vytvor_profil.py --model <kód>   # jiné zařízení (např. Stream Deck Mobile)
-Kód zařízení je v %APPDATA%\\Elgato\\StreamDeck\\ProfilesV2\\*.sdProfile\\manifest.json („Device“ → „Model“).
+Kód zařízení je v %APPDATA%\\Elgato\\StreamDeck\\ProfilesV3\\*.sdProfile\\manifest.json („Device“ → „Model“),
+Stream Deck Mobile má kód „VSD2/WiFi“. Formát profilu je V3 (Stream Deck 6.x a novější).
 """
 import argparse
 import io
 import json
+import re
 import os
 import uuid
 import zipfile
@@ -107,14 +109,6 @@ def icon(name, label, style):
     return img.resize((size, size), Image.LANCZOS)
 
 
-ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTVW"  # kódování ID stránky v názvu složky (jako u profilů Elgato)
-
-
-def page_folder(page_id):
-    n = int.from_bytes(uuid.UUID(page_id).bytes, "big") << 2
-    return "".join(ALPHABET[(n >> (5 * (25 - i))) & 31] for i in range(26)) + "Z"
-
-
 def hotkey(vk):
     empty = {"KeyCmd": False, "KeyCtrl": False, "KeyModifiers": 0, "KeyOption": False, "KeyShift": False,
              "NativeCode": 146, "QTKeyCode": 33554431, "VKeyCode": -1}
@@ -127,7 +121,7 @@ def build(model, out):
     profile_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "fotokronika/streamdeck/" + model)).upper()
     page_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "fotokronika/streamdeck/page/" + model))
     root = f"{profile_id}.sdProfile"
-    page = f"{root}/Profiles/{page_folder(page_id)}"
+    page = f"{root}/Profiles/{page_id.upper()}"  # formát V3: složka = ID stránky
     actions, files = {}, {}
     for (col, row), name, label, fkey, style in KEYS:
         png = io.BytesIO()
@@ -139,6 +133,8 @@ def build(model, out):
             "ActionID": str(uuid.uuid5(uuid.NAMESPACE_URL, f"fotokronika/{model}/{name}")),
             "LinkedTitle": True,
             "Name": "Hotkey",
+            "Plugin": {"Name": "Activate a Key Command", "UUID": "com.elgato.streamdeck.system.hotkey", "Version": "1.0"},
+            "Resources": None,
             "Settings": hotkey(0x7C + (fkey - 13)),
             "State": 0,
             "States": [{"Image": f"Images/{name}.png", "ShowTitle": False, "Title": label.replace("\n", " ")}],
@@ -149,7 +145,7 @@ def build(model, out):
         "Device": {"Model": model, "UUID": ""},
         "Name": "Fotokronika",
         "Pages": {"Current": page_id, "Default": page_id, "Pages": [page_id]},
-        "Version": "2.0",
+        "Version": "3.0",
     }, ensure_ascii=False).encode()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for path, data in files.items():
@@ -162,4 +158,4 @@ if __name__ == "__main__":
     ap.add_argument("--model", default=MINI_MODEL, help="kód zařízení Stream Deck (výchozí Stream Deck Mini)")
     ap.add_argument("--out", help="výstupní soubor .streamDeckProfile")
     a = ap.parse_args()
-    build(a.model, a.out or os.path.join(HERE, "Fotokronika.streamDeckProfile" if a.model == MINI_MODEL else f"Fotokronika-{a.model}.streamDeckProfile"))
+    build(a.model, a.out or os.path.join(HERE, "Fotokronika.streamDeckProfile" if a.model == MINI_MODEL else f"Fotokronika-{re.sub(r'[^A-Za-z0-9]+', '-', a.model)}.streamDeckProfile"))

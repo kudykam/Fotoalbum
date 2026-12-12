@@ -20,8 +20,9 @@ Když je okno Fotokroniky zavřené (běží jen ikona u hodin), první stisk ok
 2. **Stream Deck Mini:** dvakrát kliknout na `Fotokronika.streamDeckProfile` → Stream Deck profil naimportuje.
    V profilu nastavit „Fotokronika“ jako výchozí profil zařízení.
 3. **Stream Deck Mobile (telefon):** v telefonu nainstalovat aplikaci *Stream Deck Mobile*, spárovat ji s programem
-   v PC (QR kód). Profil pro mobil vytvořit s kódem zařízení:
+   v PC (QR kód). Pak dvakrát kliknout na `Fotokronika-VSD2-WiFi.streamDeckProfile` a v okně Stream Decku
+   import potvrdit. Pro jiné zařízení se profil vytvoří s jeho kódem:
    `python streamdeck/vytvor_profil.py --model <kód>`. Kód je v
-   `%APPDATA%\Elgato\StreamDeck\ProfilesV2\*.sdProfile\manifest.json` (Device → Model).
+   `%APPDATA%\Elgato\StreamDeck\ProfilesV3\*.sdProfile\manifest.json` (Device → Model).
 
 Ikony (`ikony/`) i profil vytváří `vytvor_profil.py` (Python 3 + Pillow). Barvy odpovídají tlačítkům v aplikaci.
