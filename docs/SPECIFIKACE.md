@@ -252,6 +252,70 @@ Mají přednost před starším textem (2.7, 2.11, 2.12, 2.13), kde se liší.
 - **Filtr Vše / Popsané / Nepopsané:** v Pracovně volba **Popsané** ponechává ve stromu i složky bez odpovídajících fotek. Filtr má ovlivňovat fotky i strom. Složka odpovídá, pokud obsahuje alespoň jednu vlastní fotku daného stavu. Předky ponechat kvůli navigaci. Stavy se počítají podle pravidel v oddílu 2.14.
 - **Filtr ve Čtení:** přepínač při přechodu do Čtení zmizí (dosavadní specifikace ho omezovala na Pracovnu). Zobrazit ho také ve Čtení a použít vybraný filtr pro strom, přehled alb i zobrazené fotky.
 
+### 2.16 Stream Deck Mini, jednoduchý režim a zábava (návrh 12. 12. 2026, zatím neimplementovat)
+Děda se nové věci učí těžko a hůř si pamatuje; ani zjednodušená Pracovna (strom, filtry, miniatury, tři řady tlačítek, pravé tlačítko myši) pro něj není dost jednoduchá. Cíl: ovládání, které zvládne i dítě, a trochu zábavy. Řešení má dvě části, **obě jsou potřeba**: fyzický ovladač **Elgato Stream Deck Mini** a **jednoduchý režim** programu.
+
+**Zásady:**
+- **Hlas jen pro obsah** (co je na fotce), **příkazy tlačítky** (Další, Zpět, Hotovo). Hlasové příkazy by vyžadovaly stálý poslech (cena, omyly) – případně později.
+- Na obrazovce i na Stream Decku **stejná ikona, barva a slovo** pro stejnou akci (zelená = hotovo, červená = nahrávání, šedá = bez popisku). Nic nového k naučení.
+- **Fotky se do AI neposílají** (viz 3.4). Pomoc pro paměť jen z dat, která fotka už má (datum, GPS).
+
+#### 2.16.1 Stream Deck Mini (6 tlačítek, 3 × 2)
+```
+┌─────────────┬─────────────┬─────────────┐
+│ ◀ PŘEDCHOZÍ │  🎤 MLUVIT  │  DALŠÍ ▶    │
+│             │ (červeně =  │             │
+│             │  nahrávám)  │             │
+├─────────────┼─────────────┼─────────────┤
+│ ↶ VRÁTIT    │ ⏭ BEZ       │ ✓ HOTOVO    │
+│  (omyl)     │  POPISKU    │ (zelené)    │
+└─────────────┴─────────────┴─────────────┘
+```
+- **Mluvit:** 1. stisk = nahrávat, 2. stisk = konec nahrávání a **korektura se spustí sama** (děda nemusí mačkat Korekturu).
+- **Hotovo** = „Schválit a další fotka“. Během nahrávání nejdřív ukončí nahrávání a udělá korekturu; uloží až další stisk.
+- **Vrátit** = Zpět (celé akce, 2.7). **Bez popisku** = „Bez popisku – další fotka“.
+- **Stream Deck není podmínkou:** stejných 6 tlačítek ve stejném rozložení (3 × 2) a barvách je **vždy i na obrazovce** a program jde plně ovládat myší a klávesnicí (šipky, mezerník = Mluvit, Enter = Hotovo, B = Bez popisku, Esc = Domů). Pro vyzkoušení bez fyzického zařízení stačí aplikace **Stream Deck Mobile** v telefonu spárovaná s programem Stream Deck v PC – posílá stejné klávesy F13–F18.
+- **Ve Čtení** (profil se přepne sám): ◀ / ▶ listování, 🔊 Přečíst popisek, ⏯ Přehrávat samo, ⛶ Celá obrazovka, 🏠 Alba.
+
+**Technika – krok 1 (bez doplňku pro Stream Deck):**
+- Aplikace pro Windows zaregistruje **globální klávesy F13–F18** (`RegisterHotKey` v `MainForm`). Běžná klávesnice je nemá, takže nekolidují; Stream Deck je posílá akcí „Hotkey“.
+- Po stisku aplikace okno přenese dopředu a pošle příkaz rozhraní stejným mostem jako dnes (`ExecuteScriptAsync` → nová funkce `window.fotoalbum.command(název)`), která volá existující akce (předchozí/další fotka, diktování, schválení, bez popisku, zpět; ve Čtení jejich obdoby).
+- Funguje i při kurzoru v poli popisku a i když je aktivní jiné okno (dnešní šipky a „B“ při psaní nefungují).
+- V repozitáři hotový profil `streamdeck/Fotokronika.streamDeckProfile` a ikony (72×72, 144×144). Správce ho jednou naimportuje a nastaví automatické přepínání profilu podle `Fotoalbum.exe`.
+
+**Technika – krok 2 (později): vlastní doplněk pro Stream Deck** (Node.js SDK) s **živými tlačítky** – Mluvit svítí červeně s časem nahrávání, Hotovo ukazuje „12 / 300“, případně náhled fotky. Doplněk komunikuje s aplikací pevným lokálním kanálem (named pipe nebo localhost s klíčem v `%LOCALAPPDATA%\Fotoalbum`), protože dnešní server má náhodný port a jednorázový klíč.
+
+#### 2.16.2 Jednoduchý režim („Dědův režim“)
+Zapíná správce v nastavení (Ctrl+Alt+S); dnešní Pracovna zůstává jako režim pro správce. Navrženo tak, aby později fungovalo i na tabletu.
+- **Bez stromu, filtrů a pásu miniatur.** Úvodní obrazovka: jedno velké tlačítko **„Pokračovat: Turecko 2025 · fotka 12 z 300“** (pokračování z 2.5). Po dokončení složky program sám nabídne další nedokončenou dovolenou; jinou složku jde vybrat z velkých dlaždic (jako ve Čtení), ne ze stromu.
+- **Jeden krok na obrazovce, s návodem slovy:**
+  1. „Řekněte, co je na fotce.“ – velké tlačítko 🎤 Mluvit.
+  2. „Takhle to zapíšu:“ – upravený popisek velkým písmem, **🔊 předčítání** (hlas Windows, čeština), tlačítka **✓ Ano, další fotka** a **🎤 Říct znovu / opravit**.
+- **Pomoc pro paměť:**
+  - nad fotkou velkým písmem **datum s dnem v týdnu** (EXIF) a **místo** z GPS (viz 2.16.3),
+  - **„Na předchozí fotce jste řekl: …“** – popisek sousední fotky (AI ho už dostává jako kontext, 3.3),
+  - **„Napověz mi“** – 3 jednoduché otázky podle složky, data a místa (Kdo je na fotce? Co jste tam dělali?), složené AI **jen z textu**, bez fotky.
+- Jen 3–4 obří tlačítka se stejnými ikonami jako Stream Deck; žádné pravé tlačítko, rozbalovací menu ani dialogy. **Mazání fotek v jednoduchém režimu není** (zůstává správci). Výchozí velikost písma 130 %.
+
+#### 2.16.3 Místo pořízení z GPS (offline, bez AI)
+- Souřadnice čte přibalený ExifTool (`GPSLatitude`, `GPSLongitude`); dnes se GPS nečte, doplnit do čtení metadat.
+- Název místa se hledá **offline** v přibalené tabulce **GeoNames `cities1000`** (obce nad 1000 obyvatel, české názvy zemí, licence CC BY 4.0, cca 10 MB): nejbližší místo k souřadnicím, výsledek („Antalya, Turecko“) se uloží do databáze. Nic se neodesílá, funguje bez internetu.
+- Volitelně později podrobnější online dohledání (OpenStreetMap Nominatim) – není nutné.
+- Jen u fotek s GPS (telefony ano, fotoaparáty jen některé modely); u ostatních se ukáže jen datum. Místo jde využít i ve vyhledávání (2.11).
+
+#### 2.16.4 Zábava a společné popisování s vnoučaty
+- **„Vyprávěj mi, dědo“:** vnouče mačká Stream Deck, na obrazovce je otázka pro vnouče („Zeptej se dědy: Kdo je ten pán vlevo?“), dědovo vyprávění se nahraje a AI z něj udělá popisek. Zároveň přirozené trénování paměti.
+- **Odměny za postup:** viditelně rostoucí pruh postupu, po dokončení složky malá oslava („Turecko 2025 je hotové! Popsali jste 300 fotek.“), na úvodní obrazovce „Dnes 14 fotek, tento týden 52“. Bez hodnocení a soutěžení.
+- **Hra „Kde to bylo?“ (Čtení):** fotka a 3 velké odpovědi (názvy dovolených); hádá vnouče, děda vypráví.
+- **Promítání pro návštěvu:** Přehrávat samo s předčítáním popisků, jedním tlačítkem na Stream Decku.
+
+#### 2.16.5 Pořadí etap
+1. Klávesy F13–F18 + profil pro Stream Deck.
+2. Jednoduchý režim (pokračování, jeden krok na obrazovce, automatická korektura, předčítání).
+3. Datum a místo z GPS (offline), „Napověz mi“.
+4. Zábava: odměny, „Vyprávěj mi, dědo“, „Kde to bylo?“.
+5. Vlastní doplněk pro Stream Deck se živými tlačítky.
+
 ### 2.8 Automatické aktualizace (schváleno 12. 11. 2026)
 - Zdroj: **GitHub Releases** repozitáře (veřejné, bez přihlášení). Nástroj **Velopack** (MIT): instalace do profilu uživatele bez práv správce, rozdílové aktualizace, kontrola celistvosti.
 - **Dva kanály:**
@@ -292,6 +356,7 @@ Mají přednost před starším textem (2.7, 2.11, 2.12, 2.13), kde se liší.
 - **Útrata** za AI se sčítá z údajů OpenRouteru a je vidět v nastavení.
 - Do cloudu jde jen zvuk diktátu a text (popisek, název alba, datum, okolní popisky, slovníček) – fotky ne.
 - **Slovníček jmen a míst** (nastavení) se posílá s každým přepisem i korekturou.
+- **Fotky se do AI neposílají** ani pro nápovědu v jednoduchém režimu (rozhodnuto 12. 12. 2026). Místo pořízení se zjišťuje z GPS **offline** (GeoNames, 2.16.3), nic se neodesílá.
 - Bez internetu / bez klíče: diktování a korektura nejsou dostupné, ruční psaní funguje dál.
 
 ## 4. Ukládání
@@ -390,6 +455,7 @@ Mají přednost před starším textem (2.7, 2.11, 2.12, 2.13), kde se liší.
 4. Staré vepsané popisky: přečtení a odstranění (kap. 7).
 5. **Čtecí režim – implementováno:** hlavní obrazovka s dovolenými a vyhledáváním (2.11), obě varianty čtení (2.3). Plánováno: „Pustit na televizi“ (2.3.1) a DLNA server pro TV (2.3.2).
 6. Tablet jako druhá obrazovka PC (kap. 9): poslech v domácí síti, párování QR kódem, probuzení PC.
+7. **Stream Deck Mini, jednoduchý režim, místo z GPS a zábava – navrženo (2.16)**, pořadí v 2.16.5. Program musí jít plně ovládat i bez Stream Decku (stejná tlačítka na obrazovce). Náhled: `docs/maketa/jednoduchy-rezim.html`.
 
 ## 11. Otevřené otázky
 
@@ -397,5 +463,6 @@ Mají přednost před starším textem (2.7, 2.11, 2.12, 2.13), kde se liší.
 2. Výběr konkrétní služby pro přepis řeči a pro inpainting (po testu na ukázkách).
 3. Synology Drive u dědy: typ úlohy (synchronizace / zálohování) a zapnuté verzování na NAS.
 4. Model Android tabletu (velikost displeje, verze Androidu) – kvůli rozložení rozhraní a mikrofonu.
+5. Ukládá dědův fotoaparát GPS? Ověřit `exiftool -gps:all` na několika fotkách (2.16.3).
 
 **Vyřešeno:** tablet = Android; PC připojené kabelem (Wake-on-LAN); TV má Screen Mirroring i AllShare.

@@ -82,3 +82,4 @@ hotový balíček je v záložce **Actions** jako artefakt `Fotoalbum-win-x64`.
 ## Licence použitých součástí
 
 .NET, Microsoft.Data.Sqlite, WebView2 (Microsoft), SkiaSharp (MIT), ExifTool (Phil Harvey, licence Perl / GPL – přibaluje se jako samostatný program).
+Plánováno (spec. 2.16.3): tabulka míst GeoNames (CC BY 4.0, https://www.geonames.org).

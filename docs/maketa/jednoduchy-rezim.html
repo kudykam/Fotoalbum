@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fotokronika – jednoduchý režim (náhled ke schválení)</title>
+<style>
+/* Barvy převzaté z aplikace (src/Fotoalbum.Server/ui/app.css) */
+:root{
+  --page:#dce3df; --win:#f5f7f5; --side:#e8eee9; --surface:#ffffff; --ink:#17201c; --muted:#52615a;
+  --line:#c9d3cd; --accent:#2b684b; --accent-ink:#ffffff; --accent-soft:#d9eadf;
+  --rec:#c22a2a; --rec-ink:#ffffff; --rec-soft:#fbe2df; --warn:#8d5a0f; --warn-soft:#f6e8cf;
+  --skip:#7d8882; --sel:#f5b301; --info:#3d6fa8; --info-soft:#dfe9f5; --stage:#0f1411; --focus:#1d5fc4;
+  --kid:#7a4bb8; --kid-soft:#ece3f7;
+  --shadow:0 18px 50px rgba(20,40,30,.18);
+  --ui:'Atkinson Hyperlegible','Segoe UI',system-ui,sans-serif;
+  --text:'Literata',Georgia,'Cambria','Times New Roman',serif;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--page);color:var(--ink);font-family:var(--ui);font-size:20px;line-height:1.35;display:flex;flex-direction:column}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:4px solid var(--focus);outline-offset:3px}
+
+/* ---------- lišta makety (v programu nebude) ---------- */
+.mock{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 14px;background:#2c2f2d;color:#e9ece9;font-size:14px}
+.mock b{margin-right:6px}
+.mock button{background:#444945;border:1px solid #5c625e;color:#fff;border-radius:6px;padding:4px 10px;font-size:14px}
+.mock button.on{background:#e9ece9;color:#222}
+.mock .sp{flex:1}
+.mock label{display:flex;align-items:center;gap:6px;cursor:pointer}
+
+.wrap{flex:1;min-height:0;display:flex;gap:18px;padding:18px}
+.app{flex:1;min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--win);border-radius:14px;box-shadow:var(--shadow);overflow:hidden;position:relative}
+
+/* ---------- záhlaví ---------- */
+.bar{display:flex;align-items:center;gap:16px;padding:12px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
+.brand{font-weight:700;font-size:24px;display:flex;align-items:center;gap:12px}
+.brand i{width:38px;height:38px;border-radius:9px;background:var(--accent);display:grid;place-items:center;color:#fff;font-style:normal;font-size:22px}
+.bar .sp{flex:1}
+.homebtn,.closebtn{border:2px solid var(--line);background:var(--surface);border-radius:12px;padding:10px 20px;font-size:22px;font-weight:700;display:flex;align-items:center;gap:10px}
+.homebtn:hover{border-color:var(--accent);background:var(--accent-soft)}
+.closebtn{font-weight:400;font-size:19px}
+.closebtn:hover{border-color:var(--rec);background:var(--rec-soft)}
+.gear{border:0;background:none;color:var(--muted);font-size:18px;opacity:.5;padding:6px}
+
+.screen{min-height:0;display:grid}
+
+/* ---------- Domů ---------- */
+.home{padding:28px 36px;display:grid;grid-template-rows:auto auto 1fr;gap:24px;overflow:auto}
+.hello{display:flex;align-items:baseline;gap:20px;flex-wrap:wrap}
+.hello h1{margin:0;font-size:42px}
+.hello .today{font-size:24px;color:var(--muted)}
+.continue{display:grid;grid-template-columns:minmax(260px,42%) 1fr;background:var(--surface);border:3px solid var(--accent);border-radius:20px;overflow:hidden;text-align:left;padding:0;box-shadow:var(--shadow)}
+.continue:hover{background:var(--accent-soft)}
+.continue .ph{min-height:260px}
+.continue .tx{padding:28px 34px;display:flex;flex-direction:column;justify-content:center;gap:12px}
+.continue .lbl{font-size:26px;color:var(--accent);font-weight:700;display:flex;align-items:center;gap:12px}
+.continue .lbl span{font-size:38px}
+.continue .ttl{font-size:46px;font-weight:700;line-height:1.1}
+.continue .sub{font-size:24px;color:var(--muted)}
+.bigprog{height:18px;border-radius:99px;background:var(--side);overflow:hidden;margin-top:6px}
+.bigprog div{height:100%;background:var(--accent);border-radius:99px;transition:width .6s}
+.stats{font-size:22px;color:var(--accent);background:var(--accent-soft);border-radius:12px;padding:10px 16px;align-self:start;justify-self:start}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;align-content:start}
+.tile{border:2px solid var(--line);background:var(--surface);border-radius:18px;padding:24px;text-align:left;display:flex;gap:18px;align-items:center;min-height:130px}
+.tile:hover{border-color:var(--accent)}
+.tile .ic{font-size:50px;line-height:1}
+.tile b{display:block;font-size:28px}
+.tile small{font-size:19px;color:var(--muted)}
+.tile.kid{border-color:var(--kid);background:var(--kid-soft)}
+
+/* ---------- Popisování ---------- */
+.work{display:grid;grid-template-columns:minmax(0,1fr) clamp(420px,34%,620px);min-height:0}
+.stage{background:var(--stage);position:relative;min-height:0;display:grid;place-items:center;overflow:hidden}
+.stage .ph{position:absolute;inset:0}
+.stage .when{position:absolute;left:0;right:0;top:0;padding:18px 26px 40px;background:linear-gradient(rgba(0,0,0,.65),transparent);color:#fff;display:flex;gap:28px;flex-wrap:wrap;align-items:baseline}
+.stage .when .d{font-size:32px;font-weight:700}
+.stage .when .p{font-size:30px}
+.stage .marker{position:absolute;bottom:20px;left:26px;right:26px;color:#fff;font-size:20px;opacity:.85;text-shadow:0 1px 4px #000}
+.panel{display:flex;flex-direction:column;gap:16px;padding:20px;background:var(--side);border-left:1px solid var(--line);min-height:0;overflow:auto}
+.where{font-size:22px;color:var(--muted)}
+.where b{color:var(--ink);font-size:26px;display:block}
+.where .bigprog{height:12px}
+.prevcap{background:var(--surface);border-radius:12px;padding:12px 16px;font-size:19px;color:var(--muted);border-left:5px solid var(--line)}
+.prevcap i{font-family:var(--text);color:var(--ink)}
+.step{background:var(--surface);border-radius:16px;padding:20px;border:3px solid var(--line);display:flex;flex-direction:column;gap:12px;flex:1;min-height:180px}
+.step h2{margin:0;font-size:30px}
+.step .help{font-size:20px;color:var(--muted)}
+.step.rec{border-color:var(--rec);background:var(--rec-soft)}
+.step.review{border-color:var(--accent)}
+.step .caption{font-family:var(--text);font-size:27px;line-height:1.4;flex:1}
+.step .caption.live::after{content:"▍";color:var(--rec);animation:blink 1s steps(2) infinite}
+.step .title{font-weight:700;font-size:22px;color:var(--accent)}
+.recdot{display:inline-block;width:18px;height:18px;border-radius:50%;background:var(--rec);margin-right:10px;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.25}}
+@keyframes blink{50%{opacity:0}}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.soft{border:2px solid var(--line);background:var(--surface);border-radius:12px;padding:10px 16px;font-size:20px;display:inline-flex;gap:8px;align-items:center}
+.soft:hover{border-color:var(--accent)}
+.hints{display:grid;gap:8px}
+.hints div{background:var(--warn-soft);border-radius:10px;padding:10px 14px;font-size:21px}
+
+/* ---------- 3×2 tlačítka = Stream Deck ---------- */
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.key{border:0;border-radius:16px;min-height:118px;padding:10px 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  background:var(--surface);color:var(--ink);box-shadow:0 0 0 2px var(--line) inset;font-size:21px;font-weight:700;line-height:1.1;text-align:center;transition:transform .08s}
+.key .k{font-size:40px;line-height:1}
+.key small{font-weight:400;font-size:15px;opacity:.75}
+.key:hover{box-shadow:0 0 0 3px var(--accent) inset}
+.key:active,.key.hit{transform:scale(.95)}
+.key.mic{background:var(--info);color:#fff;box-shadow:none}
+.key.mic.on{background:var(--rec);animation:pulse 1.2s infinite}
+.key.ok{background:var(--accent);color:#fff;box-shadow:none}
+.key.skip{background:#e3e7e5;color:#38423d}
+.key.kidk{background:var(--kid);color:#fff;box-shadow:none}
+.key:disabled{opacity:.35;cursor:default;transform:none}
+.keycap{font-size:15px;color:var(--muted);text-align:center;margin-top:-6px}
+
+/* ---------- Vyprávěj mi / hra ---------- */
+.ask{position:absolute;left:50%;bottom:30px;transform:translateX(-50%);width:min(86%,900px);background:#fff;border-radius:22px;padding:22px 30px;box-shadow:0 10px 40px rgba(0,0,0,.4);font-size:34px;text-align:center;border:5px solid var(--kid)}
+.ask small{display:block;font-size:20px;color:var(--kid);font-weight:700;margin-bottom:6px}
+.answers{display:grid;gap:14px}
+.ans{border:3px solid var(--line);background:var(--surface);border-radius:16px;padding:20px;font-size:30px;font-weight:700;text-align:left;display:flex;gap:16px;align-items:center}
+.ans .n{width:52px;height:52px;border-radius:50%;background:var(--kid-soft);color:var(--kid);display:grid;place-items:center;flex:none}
+.ans.right{border-color:var(--accent);background:var(--accent-soft)}
+.ans.wrong{opacity:.4}
+.score{font-size:24px;color:var(--kid);font-weight:700}
+
+/* ---------- Čtení ---------- */
+.read .cap2{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);width:min(88%,1100px);background:rgba(15,20,17,.62);backdrop-filter:blur(8px);color:#fff;border-radius:16px;padding:18px 26px}
+.read .cap2 .m{font-size:18px;opacity:.8}
+.read .cap2 .c{font-family:var(--text);font-size:28px;line-height:1.4}
+
+/* ---------- oslava ---------- */
+.party{position:absolute;inset:0;background:rgba(15,25,20,.55);display:grid;place-items:center;z-index:5}
+.party .card{background:var(--surface);border-radius:24px;padding:40px 50px;text-align:center;max-width:760px;box-shadow:var(--shadow)}
+.party h2{font-size:46px;margin:0 0 10px}
+.party p{font-size:26px;color:var(--muted);margin:0 0 26px}
+.party .go{border:0;background:var(--accent);color:#fff;border-radius:16px;padding:20px 30px;font-size:28px;font-weight:700}
+.confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.confetti i{position:absolute;top:-20px;width:14px;height:20px;border-radius:3px;animation:fall linear forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
+
+.toast{position:absolute;left:50%;top:84px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:12px 22px;font-size:22px;z-index:6;box-shadow:var(--shadow)}
+
+/* ---------- Stream Deck Mini ---------- */
+.deck{flex:none;width:300px;display:flex;flex-direction:column;gap:12px;align-items:center;align-self:center}
+.deck .dev{background:#1b1d1c;border-radius:26px;padding:22px 20px 30px;box-shadow:0 20px 40px rgba(0,0,0,.35),inset 0 2px 0 #333;width:100%}
+.deck .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.deck .grid button{aspect-ratio:1;border:0;border-radius:12px;background:#000;color:#fff;font-size:12px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;box-shadow:0 3px 0 #000,inset 0 0 0 2px #2a2a2a;line-height:1.05;text-align:center;padding:4px}
+.deck .grid button .k{font-size:30px}
+.deck .grid button:active,.deck .grid button.hit{transform:translateY(2px);box-shadow:none}
+.deck .grid button.mic{background:var(--info)} .deck .grid button.mic.on{background:var(--rec)}
+.deck .grid button.ok{background:var(--accent)} .deck .grid button.skip{background:#59615d}
+.deck .grid button.kidk{background:var(--kid)}
+.deck .grid button:disabled{opacity:.35}
+.deck .logo{text-align:center;color:#666;font-size:11px;margin-top:14px;letter-spacing:.2em}
+.deck p{font-size:15px;color:var(--muted);text-align:center;margin:0}
+
+.note{font-size:15px;color:var(--muted);padding:0 18px 14px}
+
+/* ---------- scény místo fotek (v makete nejsou skutečné fotky) ---------- */
+.ph{background-size:cover;background-position:center}
+</style>
+</head>
+<body>
+
+<div class="mock" role="toolbar" aria-label="Maketa">
+  <b>Maketa ke schválení</b>
+  <button data-go="home">1 Domů</button>
+  <button data-go="work">2 Popisování</button>
+  <button data-go="hint">3 Napověz mi</button>
+  <button data-go="party">4 Hotová dovolená</button>
+  <button data-go="story">5 Vyprávěj mi, dědo</button>
+  <button data-go="game">6 Kde to bylo?</button>
+  <button data-go="read">7 Prohlížení alb</button>
+  <span class="sp"></span>
+  <label><input type="checkbox" id="deckToggle" checked> ukázat Stream Deck Mini</label>
+</div>
+
+<div class="wrap">
+  <div class="app" id="app">
+    <header class="bar">
+      <div class="brand"><i>✎</i>Fotokronika</div>
+      <span class="sp"></span>
+      <button class="homebtn" id="homeBtn" hidden>🏠 Domů</button>
+      <button class="gear" title="Nastavení pro správce (Ctrl+Alt+S)">⚙</button>
+      <button class="closebtn">Zavřít</button>
+    </header>
+    <div class="screen" id="screen"></div>
+  </div>
+
+  <aside class="deck" id="deck" aria-label="Stream Deck Mini">
+    <div class="dev"><div class="grid" id="deckGrid"></div><div class="logo">STREAM DECK MINI</div></div>
+    <p>Na tlačítka se dá klikat. Ukazují totéž co šest tlačítek na obrazovce. Program jde plně ovládat i bez Stream Decku (myší nebo klávesnicí).</p>
+  </aside>
+</div>
+<div class="note">V makete jsou místo fotek kreslené obrázky a ukázková data. Diktování a korektura jsou jen simulované.</div>
+
+<script>
+/* ---------- kreslené „fotky“ ---------- */
+const svg = s => `url('data:image/svg+xml;utf8,${encodeURIComponent(s).replace(/'/g,"%27").replace(/\(/g,"%28").replace(/\)/g,"%29")}')`;
+const SCENES = {
+  beach: svg(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 200' preserveAspectRatio='xMidYMid slice'><defs><linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#ffb36b'/><stop offset='.6' stop-color='#ffd9a1'/></linearGradient></defs><rect width='300' height='120' fill='url(#s)'/><circle cx='200' cy='95' r='26' fill='#ffef9e'/><rect y='105' width='300' height='45' fill='#2f7fa8'/><path d='M0 150 Q150 135 300 150 V200 H0Z' fill='#f1d39a'/><path d='M60 175 Q62 120 72 100' stroke='#5b3d22' stroke-width='5' fill='none'/><path d='M72 100 q-30 -6 -40 10 M72 100 q-20 -22 -42 -14 M72 100 q12 -24 36 -20 M72 100 q30 -2 38 18' stroke='#2f6b33' stroke-width='6' fill='none' stroke-linecap='round'/></svg>`),
+  town: svg(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 200' preserveAspectRatio='xMidYMid slice'><rect width='300' height='200' fill='#9fd0ef'/><rect y='150' width='300' height='50' fill='#2d76a0'/><g fill='#f2e7d5' stroke='#c9b79a'><rect x='20' y='90' width='40' height='60'/><rect x='62' y='70' width='34' height='80'/><rect x='98' y='96' width='44' height='54'/><rect x='150' y='40' width='22' height='110'/><rect x='176' y='88' width='46' height='62'/><rect x='226' y='100' width='50' height='50'/></g><g fill='#c4552f'><path d='M18 90 L40 72 L62 90Z'/><path d='M60 70 L79 52 L98 70Z'/><path d='M96 96 L120 78 L144 96Z'/><path d='M148 40 L161 18 L174 40Z'/><path d='M174 88 L199 70 L224 88Z'/><path d='M224 100 L251 82 L278 100Z'/></g></svg>`),
+  mountain: svg(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 200' preserveAspectRatio='xMidYMid slice'><rect width='300' height='200' fill='#bfe1f5'/><path d='M0 150 L80 50 L130 110 L190 30 L300 150Z' fill='#6f8796'/><path d='M80 50 L95 69 L70 64Z M190 30 L210 56 L176 50Z' fill='#fff'/><path d='M0 160 Q150 120 300 160 V200 H0Z' fill='#5d9a4c'/><circle cx='250' cy='40' r='16' fill='#fff6c2'/></svg>`),
+  boat: svg(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 200' preserveAspectRatio='xMidYMid slice'><rect width='300' height='110' fill='#8ccdf0'/><rect y='110' width='300' height='90' fill='#1f6f99'/><path d='M90 130 h120 l-18 22 h-84z' fill='#fff'/><path d='M150 128 V50 L196 120Z' fill='#f6f2e8'/><path d='M148 128 V62 L112 120Z' fill='#e9e1cf'/><path d='M0 160 q20 -6 40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0' stroke='#7fc1e3' stroke-width='3' fill='none'/></svg>`),
+};
+const ph = k => `<div class="ph" style="background-image:${SCENES[k]}"></div>`;
+
+/* ---------- ukázková data ---------- */
+const PHOTOS = [
+  {scene:"beach", date:"Pondělí 14. července 2025, večer", place:"Antalya, Turecko", cap:"", title:""},
+  {scene:"town",  date:"Úterý 15. července 2025", place:"Kaleiçi – staré město, Antalya", cap:"", title:""},
+  {scene:"boat",  date:"Středa 16. července 2025", place:"Kemer, Turecko", cap:"", title:""},
+];
+const DICTATION = "tak tady jsme byli večer na pláži v antalyi a slunce zapadalo za moře, byla tam spousta lidí a hrála hudba";
+const CORRECTED = {title:"Západ slunce nad pláží v Antalyi", cap:"Večer na pláži v Antalyi. Slunce zapadá do moře, na břehu je plno lidí a z nedaleké kavárny hraje hudba."};
+
+let S = {screen:"home", i:0, done:12, total:300, today:14, phase:"idle", live:"", t:0, timer:null, hint:false, game:{q:0,score:0,picked:null}, story:0, read:0, toast:null};
+
+/* ---------- tlačítka 3×2 podle obrazovky ---------- */
+function keys(){
+  const p = S.phase;
+  if (S.screen==="work") return [
+    {id:"prev", k:"◀", t:"Předchozí"},
+    p==="rec" ? {id:"mic", k:"■", t:"Stop "+fmt(S.t), cls:"mic on"}
+      : p==="review" ? {id:"mic", k:"🎤", t:"Říct znovu", cls:"mic"} : {id:"mic", k:"🎤", t:"Mluvit", cls:"mic"},
+    {id:"next", k:"▶", t:"Další"},
+    {id:"undo", k:"↶", t:"Vrátit", s:"omyl"},
+    {id:"skip", k:"⏭", t:"Bez popisku", cls:"skip"},
+    p==="review" ? {id:"ok", k:"✓", t:"Ano, další", cls:"ok"} : {id:"ok", k:"✓", t:"Hotovo", cls:"ok", dis:p==="idle"},
+  ];
+  if (S.screen==="story") return [
+    {id:"sprev", k:"◀", t:"Předchozí"},
+    S.phase==="rec" ? {id:"smic", k:"■", t:"Stop "+fmt(S.t), cls:"mic on"} : {id:"smic", k:"🎤", t:"Děda vypráví", cls:"mic"},
+    {id:"snext", k:"▶", t:"Další fotka"},
+    {id:"home", k:"🏠", t:"Domů"},
+    {id:"sq", k:"❓", t:"Jiná otázka", cls:"kidk"},
+    {id:"ok", k:"✓", t:"Uložit", cls:"ok", dis:S.phase!=="review"},
+  ];
+  if (S.screen==="game") return [
+    {id:"a1", k:"1", t:"Odpověď 1", cls:"kidk"}, {id:"a2", k:"2", t:"Odpověď 2", cls:"kidk"}, {id:"a3", k:"3", t:"Odpověď 3", cls:"kidk"},
+    {id:"home", k:"🏠", t:"Domů"}, {id:"smic2", k:"🎤", t:"Děda vypráví", cls:"mic"}, {id:"gnext", k:"▶", t:"Další fotka", cls:"ok"},
+  ];
+  if (S.screen==="read") return [
+    {id:"rprev", k:"◀", t:"Předchozí"}, {id:"speak", k:"🔊", t:"Přečíst", cls:"mic"}, {id:"rnext", k:"▶", t:"Další"},
+    {id:"home", k:"🏠", t:"Alba"}, {id:"auto", k:"⏯", t:"Promítat samo", cls:"skip"}, {id:"full", k:"⛶", t:"Celá obrazovka", cls:"ok"},
+  ];
+  return [ // Domů
+    {id:"cont", k:"▶", t:"Pokračovat", cls:"ok"}, {id:"gostory", k:"🧒", t:"Vyprávěj mi", cls:"kidk"}, {id:"gogame", k:"❓", t:"Kde to bylo?", cls:"kidk"},
+    {id:"goread", k:"📖", t:"Alba"}, {id:"other", k:"🗂", t:"Jiná dovolená"}, {id:"none2", k:"", t:"", dis:true},
+  ];
+}
+const keyBtn = (b, deck) => `<button class="${deck?"":"key "}${b.cls||""}" data-a="${b.id}" ${b.dis?"disabled":""}><span class="k">${b.k}</span>${b.t}${b.s&&!deck?`<small>${b.s}</small>`:""}</button>`;
+const keysHtml = () => `<div class="keys">${keys().map(b=>keyBtn(b,false)).join("")}</div><div class="keycap">Stejných šest tlačítek je na Stream Decku.</div>`;
+
+/* ---------- obrazovky ---------- */
+const fmt = t => `${Math.floor(t/60)}:${String(t%60).padStart(2,"0")}`;
+const pct = () => Math.round(S.done/S.total*100);
+
+function home(){
+  return `<section class="home">
+    <div class="hello"><h1>Dobrý den</h1><span class="today">Dnes je pátek 12. prosince</span></div>
+    <button class="continue" data-a="cont">
+      ${ph("beach")}
+      <div class="tx">
+        <div class="lbl"><span>▶</span> Pokračovat v popisování</div>
+        <div class="ttl">Turecko 2025</div>
+        <div class="sub">Fotka ${S.done+1} z ${S.total} · hotovo ${pct()} %</div>
+        <div class="bigprog"><div style="width:${pct()}%"></div></div>
+      </div>
+    </button>
+    <div class="tiles">
+      <div class="stats" style="grid-column:1/-1">⭐ Dnes popsáno ${S.today} fotek · tento týden 52</div>
+      <button class="tile" data-a="goread"><span class="ic">📖</span><span><b>Prohlížet alba</b><small>Fotky s popisky jako kniha</small></span></button>
+      <button class="tile kid" data-a="gostory"><span class="ic">🧒</span><span><b>Vyprávěj mi, dědo</b><small>Popisujeme spolu s vnoučaty</small></span></button>
+      <button class="tile kid" data-a="gogame"><span class="ic">❓</span><span><b>Kde to bylo?</b><small>Hádací hra pro děti</small></span></button>
+      <button class="tile" data-a="other" style="grid-column:1/-1;min-height:90px"><span class="ic">🗂</span><span><b>Jiná dovolená</b><small>Chorvatsko 2024 · Šumava 2024 · Keňa 1998 …</small></span></button>
+    </div>
+  </section>`;
+}
+
+function work(){
+  const p = PHOTOS[S.i], ph_ = S.phase;
+  let step;
+  if (ph_==="rec") step = `<div class="step rec"><h2><span class="recdot"></span>Poslouchám… ${fmt(S.t)}</h2>
+      <div class="caption live">${S.live}</div>
+      <div class="help">Až domluvíte, stiskněte znovu <b>🎤</b> nebo rovnou <b>✓ Hotovo</b>.</div></div>`;
+  else if (ph_==="busy") step = `<div class="step"><h2>✨ Upravuji text…</h2><div class="help">Chvilku strpení.</div></div>`;
+  else if (ph_==="review") step = `<div class="step review"><h2>Takhle to zapíšu:</h2>
+      <div class="title">${CORRECTED.title}</div>
+      <div class="caption">${CORRECTED.cap}</div>
+      <div class="row"><button class="soft" data-a="speak">🔊 Přečíst nahlas</button><button class="soft" data-a="mic">🎤 Říct znovu / opravit</button></div>
+      <div class="help">Je to správně? Stiskněte <b>✓ Ano, další</b>.</div></div>`;
+  else step = `<div class="step"><h2>Řekněte, co je na fotce.</h2>
+      <div class="help">Stiskněte modré tlačítko <b>🎤 Mluvit</b> a vyprávějte. Kde jste byli, kdo je na fotce, co se dělo.</div>
+      ${S.hint?`<div class="hints"><div>👥 Kdo je na fotce s vámi?</div><div>🌅 Bylo to ráno, nebo večer? Co jste ten den dělali?</div><div>🏖 Jak se vám v Antalyi líbilo?</div></div>`
+        :`<div class="row"><button class="soft" data-a="hint">💡 Napověz mi</button></div>`}
+    </div>`;
+  return `<section class="work">
+    <div class="stage">${ph(p.scene)}
+      <div class="when"><span class="d">📅 ${p.date}</span><span class="p">📍 ${p.place}</span></div>
+      <div class="marker">Místo i datum program zjistil sám z fotky.</div>
+    </div>
+    <div class="panel">
+      <div class="where"><b>Turecko 2025</b>Fotka ${S.done+1} z ${S.total}<div class="bigprog"><div style="width:${pct()}%"></div></div></div>
+      ${S.i>0||S.done>12?`<div class="prevcap">Na předchozí fotce jste řekl:<br><i>„${CORRECTED.cap}“</i></div>`
+        :`<div class="prevcap">Na předchozí fotce jste řekl:<br><i>„Přílet do Antalye, autobusem do hotelu u moře.“</i></div>`}
+      ${step}
+      ${keysHtml()}
+    </div>
+  </section>`;
+}
+
+const STORY_Q = ["Zeptej se dědy: Kdo je na té fotce?", "Zeptej se dědy: Bylo tam teplo? Koupal se v moři?", "Zeptej se dědy: Co tam bylo nejhezčí?"];
+function story(){
+  const p = PHOTOS[S.i];
+  const st = S.phase==="rec" ? `<div class="step rec" style="flex:0"><h2><span class="recdot"></span>Děda vypráví… ${fmt(S.t)}</h2><div class="caption live">${S.live}</div></div>`
+    : S.phase==="review" ? `<div class="step review" style="flex:0"><h2>Z dědova vyprávění:</h2><div class="caption">${CORRECTED.cap}</div><div class="help">Uložit stiskem <b>✓ Uložit</b>.</div></div>`
+    : `<div class="step" style="flex:0;border-color:var(--kid)"><h2 style="color:var(--kid)">Jak na to</h2><div class="help">1. Přečti dědovi otázku na fotce.<br>2. Stiskni <b>🎤 Děda vypráví</b>.<br>3. Až děda domluví, stiskni ho znovu.</div></div>`;
+  return `<section class="work">
+    <div class="stage">${ph(p.scene)}
+      <div class="when"><span class="d">📅 ${p.date}</span><span class="p">📍 ${p.place}</span></div>
+      <div class="ask"><small>OTÁZKA PRO VNOUČE</small>${STORY_Q[S.story%STORY_Q.length]}</div>
+    </div>
+    <div class="panel" style="background:var(--kid-soft)">
+      <div class="where"><b style="color:var(--kid)">🧒 Vyprávěj mi, dědo</b>Turecko 2025 · fotka ${S.done+1}</div>
+      ${st}
+      <div style="flex:1"></div>
+      ${keysHtml()}
+    </div>
+  </section>`;
+}
+
+const GAME = [
+  {scene:"town", a:["Keňa 1998","Turecko 2025","Šumava 2024"], r:1},
+  {scene:"mountain", a:["Šumava 2024","Chorvatsko 2024","Turecko 2025"], r:0},
+  {scene:"boat", a:["Chorvatsko 2024","Keňa 1998","Turecko 2025"], r:0},
+];
+function game(){
+  const g = GAME[S.game.q%GAME.length], pk = S.game.picked;
+  return `<section class="work">
+    <div class="stage">${ph(g.scene)}
+      ${pk!==null?`<div class="ask"><small>${pk===g.r?"SPRÁVNĚ! 🎉":"SKORO…"}</small>${pk===g.r?"Dědo, co jste tam zažili?":"Bylo to "+g.a[g.r]+". Dědo, pověz, jak to tam vypadalo!"}</div>`:""}
+    </div>
+    <div class="panel" style="background:var(--kid-soft)">
+      <div class="where"><b style="color:var(--kid)">❓ Kde to bylo?</b>Hádej, ze které dovolené je fotka.</div>
+      <div class="score">⭐ Body: ${S.game.score}</div>
+      <div class="answers">${g.a.map((a,i)=>`<button class="ans ${pk===null?"":i===g.r?"right":i===pk?"wrong":""}" data-a="a${i+1}"><span class="n">${i+1}</span>${a}</button>`).join("")}</div>
+      <div style="flex:1"></div>
+      ${keysHtml()}
+    </div>
+  </section>`;
+}
+
+const READ = [
+  {scene:"beach", m:"Turecko 2025 · 14. 7. 2025 · Antalya", c:CORRECTED.cap},
+  {scene:"town", m:"Turecko 2025 · 15. 7. 2025 · Antalya", c:"Úzké uličky starého města Kaleiçi. Červené střechy, minaret a vůně koření z tržnice."},
+  {scene:"boat", m:"Turecko 2025 · 16. 7. 2025 · Kemer", c:"Celodenní výlet lodí podél pobřeží. Zastávka v tyrkysové zátoce a koupání."},
+];
+function read(){
+  const r = READ[S.read%READ.length];
+  return `<section class="work read">
+    <div class="stage">${ph(r.scene)}
+      <div class="cap2"><div class="m">${r.m} · strana ${S.read%READ.length+1} z ${READ.length}</div><div class="c">${r.c}</div></div>
+    </div>
+    <div class="panel">
+      <div class="where"><b>📖 Turecko 2025</b>Prohlížení alba</div>
+      <div class="step" style="flex:0"><div class="help">Listujte šipkami. <b>🔊 Přečíst</b> přečte popisek nahlas. <b>⏯ Promítat samo</b> listuje každých 8 vteřin, i pro návštěvu.</div></div>
+      <div style="flex:1"></div>
+      ${keysHtml()}
+    </div>
+  </section>`;
+}
+
+function party(){
+  return `<div class="party"><div class="confetti" id="conf"></div><div class="card">
+    <div style="font-size:70px">🎉</div>
+    <h2>Turecko 2025 je hotové!</h2>
+    <p>Popsali jste všech 300 fotek. Album si můžete prohlédnout, nebo pokračovat další dovolenou.</p>
+    <div class="row" style="justify-content:center"><button class="go" data-a="goread">📖 Prohlédnout album</button><button class="go" style="background:var(--info)" data-a="cont2">▶ Další: Chorvatsko 2024</button></div>
+  </div></div>`;
+}
+
+/* ---------- vykreslení ---------- */
+function render(){
+  const sc = S.screen;
+  const base = sc==="party" ? "work" : sc==="hint" ? "work" : sc;
+  $("screen").innerHTML = ({home, work, story, game, read})[base]() + (sc==="party"?party():"") + (S.toast?`<div class="toast">${S.toast}</div>`:"");
+  $("homeBtn").hidden = sc==="home";
+  $("deckGrid").innerHTML = keys().map(b=>keyBtn(b,true)).join("");
+  document.querySelectorAll(".mock [data-go]").forEach(b=>b.classList.toggle("on", b.dataset.go===sc));
+  if (sc==="party") confetti();
+}
+const $ = id => document.getElementById(id);
+function toast(t){ S.toast=t; render(); clearTimeout(toast.h); toast.h=setTimeout(()=>{S.toast=null;render();},2200); }
+function confetti(){ const c=$("conf"); if(!c) return; const col=["#2b684b","#f5b301","#c22a2a","#3d6fa8","#7a4bb8"];
+  for(let i=0;i<80;i++){const e=document.createElement("i");e.style.left=Math.random()*100+"%";e.style.background=col[i%5];e.style.animationDuration=(2+Math.random()*2.5)+"s";e.style.animationDelay=Math.random()*.8+"s";c.appendChild(e);} }
+
+/* ---------- simulace diktování ---------- */
+function recStart(){ S.phase="rec"; S.t=0; S.live=""; const words=DICTATION.split(" "); let w=0;
+  S.timer=setInterval(()=>{ S.t++; if(w<words.length){ S.live+=(w?" ":"")+words[w++]; if(w<words.length) S.live+=" "+words[w++]; } render(); },700); render(); }
+function recStop(){ clearInterval(S.timer); S.phase="busy"; render(); setTimeout(()=>{ S.phase="review"; render(); }, 1100); }
+function speak(text){ try{ const u=new SpeechSynthesisUtterance(text); u.lang="cs-CZ"; speechSynthesis.cancel(); speechSynthesis.speak(u); }catch(e){} toast("🔊 Čtu nahlas…"); }
+function nextPhoto(saved){ clearInterval(S.timer); S.phase="idle"; S.hint=false; S.i=(S.i+1)%PHOTOS.length;
+  if(saved){ S.done++; S.today++; } toast(saved?"✓ Uloženo, další fotka":"Další fotka"); }
+
+/* ---------- akce ---------- */
+function act(a){
+  const sc=S.screen;
+  if (a==="home"){ clearInterval(S.timer); S.phase="idle"; S.screen="home"; return render(); }
+  if (a==="cont"||a==="cont2"){ S.screen="work"; S.phase="idle"; if(a==="cont2"){S.done=0;S.total=180;} return render(); }
+  if (a==="gostory"){ S.screen="story"; S.phase="idle"; return render(); }
+  if (a==="gogame"){ S.screen="game"; S.game.picked=null; return render(); }
+  if (a==="goread"){ S.screen="read"; return render(); }
+  if (a==="other") return toast("Tady by byly velké dlaždice dalších dovolených");
+  if (a==="hint"){ S.hint=true; return render(); }
+  if (a==="speak") return speak(sc==="read"?READ[S.read%READ.length].c:CORRECTED.cap);
+  if (sc==="work"||sc==="hint"||sc==="party"){
+    if (a==="mic"){ return S.phase==="rec"?recStop():recStart(); }
+    if (a==="ok"){ if(S.phase==="rec") return recStop(); if(S.phase==="review") return nextPhoto(true); return; }
+    if (a==="next") return nextPhoto(false);
+    if (a==="prev"){ S.i=(S.i+PHOTOS.length-1)%PHOTOS.length; S.phase="idle"; return toast("Předchozí fotka"); }
+    if (a==="skip"){ S.done++; S.today++; S.phase="idle"; S.i=(S.i+1)%PHOTOS.length; return toast("⏭ Bez popisku, další fotka"); }
+    if (a==="undo"){ if(S.phase!=="idle"){ clearInterval(S.timer); S.phase="idle"; return toast("↶ Vráceno"); } return toast("↶ Vráceno, jste zpět na předchozí fotce"); }
+  }
+  if (sc==="story"){
+    if (a==="smic") return S.phase==="rec"?(clearInterval(S.timer),S.phase="busy",render(),setTimeout(()=>{S.phase="review";render();},1000)):recStart();
+    if (a==="sq"){ S.story++; return render(); }
+    if (a==="snext"||a==="sprev"){ S.i=(S.i+1)%PHOTOS.length; S.phase="idle"; S.story++; return render(); }
+    if (a==="ok"&&S.phase==="review"){ S.phase="idle"; S.i=(S.i+1)%PHOTOS.length; S.story++; return toast("✓ Uloženo. Děkujeme, dědo!"); }
+  }
+  if (sc==="game"){
+    if (/^a[123]$/.test(a) && S.game.picked===null){ const i=+a[1]-1; S.game.picked=i; if(i===GAME[S.game.q%GAME.length].r) S.game.score++; return render(); }
+    if (a==="gnext"){ S.game.q++; S.game.picked=null; return render(); }
+    if (a==="smic2"){ S.screen="story"; return recStart(); }
+  }
+  if (sc==="read"){
+    if (a==="rnext"){ S.read++; return render(); }
+    if (a==="rprev"){ S.read=(S.read+READ.length-1)%READ.length; return render(); }
+    if (a==="auto") return toast("⏯ Promítání: další fotka za 8 vteřin");
+    if (a==="full") return toast("⛶ Celá obrazovka (Esc = zpět)");
+  }
+}
+
+document.addEventListener("click", e=>{
+  const g=e.target.closest("[data-go]");
+  if (g){ clearInterval(S.timer); const v=g.dataset.go; S.phase="idle"; S.hint=v==="hint"; S.screen=v; S.game.picked=null; if(v==="party"){S.done=299;} return render(); }
+  const b=e.target.closest("[data-a]"); if(!b||b.disabled) return;
+  // když se klikne na tlačítko v Stream Decku, problikne i stejné tlačítko na obrazovce (a naopak)
+  const a=b.dataset.a; act(a);
+  document.querySelectorAll(`[data-a="${a}"]`).forEach(x=>{x.classList.add("hit");setTimeout(()=>x.classList.remove("hit"),150);});
+});
+$("homeBtn").onclick=()=>act("home");
+$("deckToggle").onchange=e=>{$("deck").hidden=!e.target.checked;};
+// klávesnice: šipky, mezerník = mluvit, Enter = hotovo, B = bez popisku (v programu i F13–F18 pro Stream Deck)
+document.addEventListener("keydown", e=>{
+  const map={ArrowLeft:S.screen==="read"?"rprev":"prev",ArrowRight:S.screen==="read"?"rnext":"next"," ":"mic",Enter:"ok",b:"skip",B:"skip",Escape:"home"};
+  if(map[e.key]){ e.preventDefault(); act(map[e.key]); }
+});
+// adresa …/jednoduchy-rezim.html#work otevře rovnou danou obrazovku (#work, #rec, #review, #hint, #party, #story, #game, #read)
+const h=location.hash.slice(1);
+if(h==="rec"){S.screen="work";recStart();} else if(h==="review"){S.screen="work";S.phase="review";} else if(h){S.screen=h;S.hint=h==="hint";if(h==="party")S.done=299;}
+render();
+</script>
+</body>
+</html>
