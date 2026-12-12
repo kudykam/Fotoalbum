@@ -283,7 +283,9 @@ Názvy, ikony a barvy kláves jsou **stejné jako tlačítka v Pracovně** – d
 - Funguje i při kurzoru v poli popisku a i když je aktivní jiné okno (dnešní šipky a „B“ při psaní nefungují).
 - V repozitáři hotový profil `streamdeck/Fotokronika.streamDeckProfile` a ikony (72×72, 144×144). Správce ho jednou naimportuje a nastaví automatické přepínání profilu podle `Fotoalbum.exe`.
 
-**Stav (12. 12. 2026):** krok 1 implementován – `GlobalKeys.cs` (F13 Předchozí, F14 Diktovat, F15 Další, F16 Zpět, F17 Bez popisku, F18 Schválit a další; ve Čtení F13/F15 listují), `window.fotoalbum.command`, automatická korektura po zastavení diktování (i tlačítkem na obrazovce), profil a ikony ve složce `streamdeck/` (návod `streamdeck/NAVOD.md`). Když je okno zavřené, první stisk ho jen otevře.
+**Stav (12. 12. 2026):** krok 1 implementován – `GlobalKeys.cs` (F13 Předchozí, F14 Diktovat, F15 Další, F16 Zpět, F17 Bez popisku, F18 Schválit a další; ve Čtení F13/F15 listují), `window.fotoalbum.command`, automatická korektura po zastavení diktování (i tlačítkem na obrazovce), profil a ikony ve složce `streamdeck/` (návod `streamdeck/NAVOD.md`). Když je okno zavřené, první stisk ho jen otevře. Stream Deck (hlavně Mobile) někdy ztratí puštění tlačítka a klávesu pak posílá dokola; souvislý proud stejné klávesy se proto bere jako jeden stisk, další stisk platí až po pauze 0,4 s.
+
+**Načítání při startu:** fotky bývají na síťovém disku, takže strom složek i první složka se mohou načítat desítky sekund. Mezitím je v levém panelu „Načítám složky…“ a místo fotky točící se kolečko „Načítám fotky…“.
 
 **Technika – krok 2 (později): vlastní doplněk pro Stream Deck** (Node.js SDK) s **živými tlačítky** – Diktovat svítí červeně s časem nahrávání, Schválit a další ukazuje „12 / 300“, případně náhled fotky. Doplněk komunikuje s aplikací pevným lokálním kanálem (named pipe nebo localhost s klíčem v `%LOCALAPPDATA%\Fotoalbum`), protože dnešní server má náhodný port a jednorázový klíč.
 

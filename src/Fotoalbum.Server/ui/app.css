@@ -171,7 +171,7 @@ body.resizing{user-select:none;cursor:col-resize}
 .nav svg{width:30px;height:30px}
 .nav.l{left:10px}.nav.r{right:10px}
 .nav:disabled{opacity:0;pointer-events:none}
-.loading{position:absolute;inset:0;display:grid;place-items:center;color:#e6eee9;font-size:19px;background:rgba(6,8,7,.6)}
+.loading{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#e6eee9;font-size:19px;background:rgba(6,8,7,.6)}
 /* označeno ke smazání: jen nápis přes fotku, ne dialog */
 .delband{position:absolute;left:0;right:0;bottom:12%;background:rgba(120,15,15,.72);color:#fff;font-size:20px;font-weight:700;text-align:center;padding:14px 16px;pointer-events:none}
 .delband .linkbtn{pointer-events:auto}
@@ -370,4 +370,5 @@ kbd{font-family:var(--ui);font-size:13px;border:1px solid var(--line);border-bot
 .reader:fullscreen .reader-tools,.reader:fullscreen .reader-nav{display:none}
 
 .node.multi-selected{outline:2px solid var(--focus);outline-offset:-2px}
-.loading .spin{width:34px;height:34px;border-width:4px}
+.tree-loading{list-style:none;padding:16px 12px;color:var(--muted);font-size:16px}
+.loading .spin{width:34px;height:34px;border-width:4px;margin:0}

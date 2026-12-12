@@ -84,9 +84,12 @@ async function boot() {
   if (!S.state.configured) return showSetup(true);
   $("setup").hidden = true; $("work").hidden = false;
   applyPanelWidths(); updateView();
-  await loadTree();
+  // fotky bývají na síťovém disku a strom se načítá i desítky sekund – ať je vidět, že se něco děje
+  $("tree").innerHTML = `<li class="tree-loading"><span class="spin dark"></span>Načítám složky…</li>`;
+  $("loading").hidden = false;
+  try { await loadTree(); } catch (e) { $("loading").hidden = true; throw e; }
   const start = S.state.lastFolder ?? firstFolderWithPhotos(S.tree);
-  if (start != null) await openFolder(start, true);
+  if (start != null) await openFolder(start, true); else $("loading").hidden = true;
   updatePending();
 }
 

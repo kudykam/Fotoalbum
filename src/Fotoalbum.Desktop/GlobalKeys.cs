@@ -18,6 +18,8 @@ internal sealed class GlobalKeys : NativeWindow, IDisposable
 
     private readonly Action<string> _pressed;
     private readonly List<int> _registered = [];
+    private const long RepeatGapMs = 400;
+    private readonly long[] _last = new long[Commands.Length];
 
     public GlobalKeys(Action<string> pressed)
     {
@@ -36,7 +38,15 @@ internal sealed class GlobalKeys : NativeWindow, IDisposable
         if (m.Msg == WmHotkey)
         {
             var index = m.WParam.ToInt32() - 1;
-            if (index >= 0 && index < Commands.Length) _pressed(Commands[index]);
+            if (index >= 0 && index < Commands.Length)
+            {
+                // Stream Deck (hlavně Mobile) někdy ztratí puštění tlačítka a klávesu pak posílá dokola
+                // (asi 20× za sekundu). Souvislý proud stejné klávesy je jeden stisk; nový platí až po pauze.
+                var now = Environment.TickCount64;
+                var held = now - _last[index] < RepeatGapMs;
+                _last[index] = now;
+                if (!held) _pressed(Commands[index]);
+            }
             return;
         }
         base.WndProc(ref m);
