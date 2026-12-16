@@ -28,6 +28,7 @@ const STYLE = {
   blue: { bg: C.side, fg: "#3d6fa8", border: "#3d6fa8", dashed: true },
   danger: { bg: "#f6dede", fg: C.rec, border: C.rec },
   green: { bg: "#d9eadf", fg: "#2b684b", border: "#2b684b" },
+  violet: { bg: "#e6def4", fg: "#5b3d99", border: "#5b3d99" },
   blue2: { bg: "#dce8f6", fg: "#2f5f9a", border: "#3d6fa8" },
   amber: { bg: "#fbe9c8", fg: "#9a5b00", border: "#d98a00" },
   red: { bg: "#f6dede", fg: "#c22a2a", border: "#c22a2a" },
@@ -39,6 +40,8 @@ const sw = (w, extra = "") => `fill="none" stroke="currentColor" stroke-width="$
 const SYMBOL = {
   prev: (x, y) => `<path ${sw(11)} d="M${x + 12} ${y - 22}L${x - 12} ${y}L${x + 12} ${y + 22}"/>`,
   next: (x, y) => `<path ${sw(11)} d="M${x - 12} ${y - 22}L${x + 12} ${y}L${x - 12} ${y + 22}"/>`,
+  up: (x, y) => `<path ${sw(11)} d="M${x - 22} ${y + 12}L${x} ${y - 12}L${x + 22} ${y + 12}"/>`,
+  down: (x, y) => `<path ${sw(11)} d="M${x - 22} ${y - 12}L${x} ${y + 12}L${x + 22} ${y - 12}"/>`,
   mic: (x, y) => `<rect ${sw(6)} x="${x - 11}" y="${y - 30}" width="22" height="36" rx="11"/>` +
     `<path ${sw(6)} d="M${x - 22} ${y}A22 18 0 0 0 ${x + 22} ${y}M${x} ${y + 18}L${x} ${y + 28}"/>`,
   undo: (x, y) => `<path ${sw(7)} d="M${x + 2} ${y - 14}A20 20 0 0 1 ${x + 2} ${y + 26}L${x - 6} ${y + 26}M${x + 2} ${y - 14}L${x - 22} ${y - 14}M${x - 10} ${y - 27}L${x - 23} ${y - 14}L${x - 10} ${y - 1}"/>`,
@@ -52,6 +55,7 @@ const SYMBOL = {
   keep: (x, y) => `<circle ${sw(6)} cx="${x}" cy="${y}" r="26"/><path ${sw(8)} d="M${x - 12} ${y + 1}L${x - 3} ${y + 11}L${x + 14} ${y - 10}"/>`,
   close: (x, y) => `<path ${sw(10)} d="M${x - 20} ${y - 20}L${x + 20} ${y + 20}M${x + 20} ${y - 20}L${x - 20} ${y + 20}"/>`,
   back: (x, y) => `<path ${sw(8)} d="M${x + 22} ${y - 4}L${x - 20} ${y - 4}M${x - 6} ${y - 20}L${x - 22} ${y - 4}L${x - 6} ${y + 12}M${x + 22} ${y - 4}L${x + 22} ${y + 22}"/>`,
+  book: (x, y) => `<path ${sw(6)} d="M${x} ${y - 20}C${x - 10} ${y - 30} ${x - 22} ${y - 30} ${x - 30} ${y - 26}L${x - 30} ${y + 24}C${x - 22} ${y + 20} ${x - 10} ${y + 20} ${x} ${y + 30}C${x + 10} ${y + 20} ${x + 22} ${y + 20} ${x + 30} ${y + 24}L${x + 30} ${y - 26}C${x + 22} ${y - 30} ${x + 10} ${y - 30} ${x} ${y - 20}ZM${x} ${y - 20}L${x} ${y + 30}"/>`,
   dot: (x, y) => `<circle cx="${x}" cy="${y}" r="13" fill="currentColor"/>`,
 };
 const paint = (svg, color) => svg.replaceAll("currentColor", color);
@@ -96,6 +100,21 @@ function look(action, s) {
     const opts = s.opts || [], idx = (opts.length === 2 ? [1, 4] : [0, 1, 2, 3, 4, 5]).indexOf(SLOT[action]), o = idx >= 0 ? opts[idx] : null;
     const tone = { green: "green", blue: "blue2", amber: "amber", red: "red", grey: "grey" }[o && o.c] || (o && o.k === "danger" ? "red" : "grey");
     return o ? { style: tone, symbol: SYMBOL[o.i] ? o.i : "keep", label: wrap(o.t).split("\n").slice(0, 2).join("\n") } : { style: "off", label: "" };
+  }
+  if (s && s.open && s.view === "pick") { // výběr roku / alba: šipky, Otevřít, Zpět
+    const arrow = (flag, symbol, label) => ({ style: s[flag] ? "plain" : "off", symbol, label });
+    switch (action) {
+      case "prev": return arrow("left", "prev", "Vlevo");
+      case "mic": return arrow("up", "up", "Nahoru");
+      case "next": return arrow("right", "next", "Vpravo");
+      case "skip": return arrow("down", "down", "Dolů");
+      case "undo": // úplně nahoře Zpět nic nevrací → přepíná stránky z horního menu
+        return s.back ? { style: "plain", symbol: "undo", label: "Zpět" }
+          : s.tab ? (s.tabKey === "readingView" ? { style: "violet", symbol: "book", label: wrap(s.tab) }
+            : s.tabKey === "workView" ? { style: "green", symbol: "pen", label: wrap(s.tab) }
+            : { style: "blue2", symbol: "redo", label: wrap(s.tab) }) : { style: "off", symbol: "undo", label: "Zpět" };
+      case "ok": return { style: s.open ? "mic" : "off", symbol: "ok", label: "Otevřít" };
+    }
   }
   if (BLANK.has(action)) return { style: "blank", label: "" };
   const enabled = flag => !live || (s[flag] ?? false);
@@ -146,7 +165,7 @@ function draw(ctx) {
 const drawAll = () => { for (const ctx of contexts.keys()) draw(ctx); };
 
 function press(action, ctx) {
-  if (BLANK.has(action) && !(state && state.open && state.view === "dialog")) return;
+  if (BLANK.has(action) && !(state && state.open && (state.view === "dialog" || state.view === "pick"))) return;
   if (pipe && connected) { pipe.write(JSON.stringify({ cmd: action }) + "\n"); return; }
   // Fotokronika neběží → spustit ji (otevře se okno); příkaz se neprovede, aby se nic nestalo naslepo
   const exe = path.join(process.env.LOCALAPPDATA || "", "Fotoalbum.App", "Fotoalbum.exe");

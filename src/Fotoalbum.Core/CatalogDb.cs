@@ -455,11 +455,22 @@ public sealed class CatalogDb : IDisposable
         }
     }
 
+    private const string PendingFilter = " FROM photos WHERE imported=1 AND is_draft=0 AND caption <> IFNULL(file_caption,'')";
+
+    public int CountPendingWrites()
+    {
+        lock (_lock)
+        {
+            using var cmd = Cmd("SELECT COUNT(*)" + PendingFilter);
+            return Convert.ToInt32(cmd.ExecuteScalar());
+        }
+    }
+
     public List<PhotoRecord> GetPendingWrites()
     {
         lock (_lock)
         {
-            using var cmd = Cmd("SELECT * FROM photos WHERE imported=1 AND is_draft=0 AND caption <> IFNULL(file_caption,'')");
+            using var cmd = Cmd("SELECT *" + PendingFilter);
             using var r = cmd.ExecuteReader();
             var list = new List<PhotoRecord>();
             while (r.Read()) list.Add(Read(r));

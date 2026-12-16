@@ -181,6 +181,48 @@ public class CatalogDbTests
 
 public class FotoalbumServiceTests
 {
+    [Fact]
+    public void Nastaveni_rozhrani_a_poloha_preziji_restart()
+    {
+        using var temp = new TempDir();
+        var paths = new AppPaths(temp.Sub("data"));
+        using (var service = new FotoalbumService(paths))
+        {
+            Assert.False(service.GetState().SimpleUi);
+            Assert.True(service.GetState().AutoLocate);
+            service.Configure(null, null, simpleUi: true, autoLocate: false);
+        }
+        using var restarted = new FotoalbumService(paths);
+        Assert.True(restarted.GetState().SimpleUi);
+        Assert.False(restarted.GetState().AutoLocate);
+        restarted.Configure(null, null, simpleUi: false);
+        Assert.False(restarted.GetState().SimpleUi);
+        Assert.False(restarted.GetState().AutoLocate);
+    }
+
+    [Fact]
+    public void Roky_pocitaji_vlastni_fotky_vcetne_nedatovanych_bez_smazanych()
+    {
+        using var temp = new TempDir();
+        using var service = new FotoalbumService(new AppPaths(temp.Sub("data")));
+        var root = temp.Sub("Fotky");
+        foreach (var name in new[] { "a", "b", "c", "d", "e", "Vylet/f" })
+            TestImages.Create(Path.Combine(root, "Leto", name + ".jpg"));
+        service.Configure(root, null, simpleUi: true);
+        service.Db.ApplyImport("Leto/a.jpg", "", "2015-05-01", 1, 1);
+        service.Db.ApplyImport("Leto/b.jpg", "", "2015-06-02", 1, 1);
+        service.Db.ApplyImport("Leto/c.jpg", "", "2016-07-03", 1, 1);
+        service.Db.SetFlags("Leto/c.jpg", rotation: 90);
+        service.Db.SetFlags("Leto/d.jpg", markedDelete: true);
+        var album = Assert.Single(service.GetTree().Children);
+        Assert.Equal(5, album.Total);
+        var years = album.Years!.ToDictionary(g => g.Year);
+        Assert.Equal(2, years["2015"].Count);
+        Assert.Equal(new FolderYearDto("2016", 1, "Leto/c.jpg", 90), years["2016"]);
+        Assert.Equal("Leto/e.jpg", years[""].Cover);
+        Assert.Equal("Leto/Vylet/f.jpg", Assert.Single(album.Children).Years!.Single().Cover);
+    }
+
     private static (TempDir T, FotoalbumService S) Setup()
     {
         var t = new TempDir();

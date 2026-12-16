@@ -66,13 +66,20 @@ TV: **Samsung UE46F5400** (rok 2013, platforma před Tizenem). **Ověřeno: TV m
 - Obě cesty vyžadují, aby tablet / PC a TV byly ve **stejné domácí Wi-Fi**. Nic se neposílá do cloudu.
 - **Ověřit na skutečné TV:** v menu Zdroj → „Screen Mirroring“ a v nastavení sítě „AllShare / Nastavení AllShare“ – podpora DLNA přehrávání. Jakmile bude k dispozici, otestovat prototypem.
 
-### 2.3.2 Fotoalbum jako DLNA server pro televizi (plánováno, zatím neimplementovat)
+### 2.3.2 Fotoalbum jako DLNA server pro televizi (zadáno 16. 12. 2026, implementace)
 Fotoalbum na PC se v domácí síti ohlásí jako **DLNA/UPnP mediální server**; TV (Samsung UE46F5400, AllShare) ho najde mezi zdroji a děda listuje **jen dálkovým ovladačem TV** – bez tabletu.
 
 - **Popisky:** prohlížeč fotek v TV popisky z EXIF nezobrazuje (nanejvýš název položky po stisku Info). Proto server posílá **hotové snímky 1920×1080 s vykresleným popiskem** – stejný vzhled jako čtecí varianta „fotka přes celou plochu“ (poloprůhledný obdélník dole, velké písmo, datum). Originály se nemění; snímky se tvoří na požádání a ukládají do mezipaměti (při změně popisku se obnoví).
 - **Struktura na TV:** „Fotoalbum (PC dědy)“ → alba podle složek (např. „2026 léto“, „Afrika 1998 · Keňa“) → fotky podle data pořízení; volitelně složka „Naposledy přidané“. Výběr, zda ukazovat všechny fotky, nebo jen s popiskem – **k rozhodnutí**.
 - **Videa** z karty (MP4) zpřístupnit beze změny; podporu MTS ověřit na TV.
 - **Technika:** SSDP (UDP 1900) + popis zařízení + ContentDirectory/ConnectionManager (SOAP), HTTP s hlavičkami DLNA (profil JPEG_LRG); běží ve stejném programu jako Fotoalbum (ikona u hodin). Fotky ze stejného vykreslování jako „Pustit na televizi“ (2.3.1) – oba způsoby mohou existovat vedle sebe.
+- **Upřesnění 16. 12. 2026 (na přání uživatele):** přehrávání má jít spustit **bez ovládání počítače** – PC jen běží, vše se ovládá na TV (AllShare / Smart Hub → Fotoalbum). Rozhodnuto takto:
+  - **Zapnuto výchozí** (nastavení `TvServer` v `settings.json`, hodnota `false` ho vypne). Server běží jen když běží program (ikona u hodin). Při prvním spuštění Windows jednou zobrazí dotaz Firewallu (potvrdí správce).
+  - **Začátek na TV stejný jako v programu – podle roků:** kořen = **„▶ Pokračovat: <album>“** (je-li co) a pak **roky** (nejnovější první, „Bez roku“ poslední) → **alba** (chronologicky) → **fotky** podle data. Rok fotky = datum pořízení, jinak rok v názvu složky; album = dovolená (obalová složka označená jako dovolená), jinak složka (stejná pravidla jako výběr roků, 2.17). Jména obsahují počet fotek. Ukazují se **všechny fotky** (kromě označených ke smazání), ty s popiskem mají popisek ve snímku.
+  - **Pokračovat tam, kde jsem skončil:** při zobrazení fotky na TV si program zapamatuje poslední zobrazenou fotku (soubor `tv-pozice.json` v datech programu, nezávisle na pozici v Pracovně). Složka „Pokračovat“ pak obsahuje fotky téhož alba **od této fotky dál** (po konci pokračuje od začátku alba), takže stačí ji otevřít a pustit prezentaci.
+  - **Snímek na TV:** 1920×1080, fotka celá na černém pozadí, nahoře datum, dole popisek (pruh, serifové písmo, nejvýš 6 řádků) – stejný vzhled jako při „Pustit na televizi“; vykresluje PC (SkiaSharp), snímky se drží krátce v paměti. Názvy fotek na TV jsou číslované („012 · 5. 7. 2019 …“), aby zůstalo pořadí.
+  - **Technika:** SSDP (UDP 1900, odpovědi na M-SEARCH + pravidelné NOTIFY), HTTP na vlastním portu (jen z domácí sítě), ContentDirectory (Browse, stránkování) a ConnectionManager. Katalog se obnovuje nejdéle po 45 s. TV nikdy nedostane cestu k souboru – jen neprůhledná čísla (hash cesty).
+  - **Ověřit na skutečné TV:** řazení názvů, spuštění prezentace a rychlost listování (Samsung UE46F5400).
 - **Bezpečnost:** jen domácí síť, jen čtení, žádné změny ani mazání; při prvním spuštění jednorázové povolení ve Firewallu Windows (potvrdí správce).
 - **Podmínka:** PC musí běžet (Fotoalbum je u hodin).
 - Ověřit až na skutečné TV (zobrazení, rychlost listování, prezentace).
@@ -347,6 +354,30 @@ Na přání uživatele (12. 12. 2026): přepis 30 s řeči vycházel na ~2 Kč. 
 2. Místo z GPS offline: zobrazení v poli popisku, zápis jako nadpis, úprava korektury.
 3. Vlastní doplněk pro Stream Deck se živými tlačítky.
 
+#### 2.17 Výběr podle roků v jednoduchém rozhraní (upřesnění 14. 12. 2026)
+- **Hlavní stránka = jen roky** (velké dlaždice) s krátkým popisem, co v roce je (názvy až 3 alb, dovolené první).
+- **Po otevření roku** se ukážou všechny složky s fotkami z toho roku (jaro, léto, Turecko…). **Skutečná hierarchie složek na disku se ignoruje** – např. obalová složka „2012 současnost OneDrive“ s podsložkami „2018“, „2019“ nevytváří vlastní album. Rok určuje datum pořízení fotky (bez data název složky).
+- Výjimka: složka označená jako **dovolená** drží své podsložky pohromadě jako jedno album; po jeho otevření se vybírá podsložka.
+- **Dovolená je poznat:** vpravo nahoře na dlaždici je značka **palma + text „dovolená“** – u dlaždice roku (obsahuje-li dovolenou), u alba dovolené i u jeho podsložek.
+
+**Postup popisování na dlaždicích (14. 12. 2026):** vlevo nahoře na každé dlaždici (rok, album, podsložka) je značka s procenty **hotovo** = (popsané + „bez popisku“) / všechny fotky dané dlaždice v daném roce (fotky ke smazání se nepočítají). Dlaždice alba s více částmi ukazuje součet jeho částí. **Dlaždice roku ukazuje nejvyšší procento z alb tohoto roku** (nejspíš to, na čem se pracovalo naposledy). Při 100 % je značka plná zelená; neúplné procento se zaokrouhluje dolů (99,6 % je 99 %). Zelené tlačítko „Pokračovat v popisování“ při najetí myší / výběru mění barvu celého tlačítka (zelený rámeček by na zeleném podkladu nebyl vidět).
+
+**Hledání i na stránce Popisovat fotky (14. 12. 2026):** vyhledávací pole s mikrofonem a ✕ je v záhlaví také u výběru roků v Pracovně (stejné jako ve Čtení). Hledá se v názvech všech složek včetně podsložek (celá cesta), v nadpisech, popiscích a datech. Výsledky (nalezená alba a fotky) se ukážou místo přehledu roků; **klepnutí na výsledek otevře složku v Pracovně** (u nalezené fotky rovnou na ní). Smazáním hledání (✕) se vrátí přehled roků.
+
+**Stream Deck a klávesnice na výběru roků a alb (14. 12. 2026):** na obrazovkách výběru (roky, alba, složky; v Pracovně i ve Čtení) se tlačítka Stream Decku přepnou na **kurzorové šipky, Otevřít a Zpět**: horní řada ◀ Vlevo, ▲ Nahoru, ▶ Vpravo; dolní řada ↶ Zpět, ▼ Dolů, ✓ Otevřít. Vybraná dlaždice je výrazně orámovaná; šipky se pohybují podle skutečné polohy dlaždic v mřížce, Otevřít = klepnutí na vybranou dlaždici, Zpět = o úroveň výš (z alb na roky, ze složek na alba); **na seznamu roků (úplně nahoře) Zpět nic nevrací, a proto přepíná stránky z horního menu** (Popisovat fotky ⇄ Prohlížet alba, případně další, až přibudou – přepíná postupně dokola); na tlačítku je název stránky, na kterou se přepne. Tlačítko má ikonu a barvu cílové stránky (Prohlížet alba = fialová kniha, Popisovat fotky = zelené pero), aby bylo na první pohled jasné, že přepíná stránku. Při zobrazených výsledcích hledání Zpět hledání zruší. Totéž platí pro klávesy (šipky, Enter, Esc) a pro klávesy F13–F18 (stejné příkazy jako dosud: F13 vlevo, F14 nahoru, F15 vpravo, F16 zpět, F17 dolů, F18 otevřít). Po otevření fotky se tlačítka vrátí k popisování.
+
+**Upřesnění 14. 12. 2026:** Procento „hotovo“ se na dlaždici u 0 % nezobrazuje. Hledání najde i **část slova** (od 3 znaků: „guatem“ najde Guatemalu) a je rychlé i na velkém katalogu. Horní tlačítka stránek mají vzhled záložek (aktivní je výrazná, ostatní tlumené). Tlačítko Pokračovat v popisování zesvětlí při najetí do světle zelené s tmavým textem. Zavírání okna je rychlé: záloha celého katalogu se při zavření dělá jen když poslední záloha je starší než 6 hodin.
+
+#### 2.18 Průvodce programem (návrh 15. 12. 2026)
+Na přání uživatele: interaktivní průvodce „pro úplné začátečníky“, který dědu provede rozhraním včetně Stream Decku.
+- **Kdy se spustí:** sám **při prvním spuštění** (po načtení programu, ne v nastavení). Znovu kdykoli tlačítkem **„? Jak na to“** v záhlaví (vedle ozubeného kola). Že už průvodce proběhl, se pamatuje v počítači (i když ho uživatel přeskočí – pak krátce oznámí, kde ho najde).
+- **Vzhled:** velká karta s krátkým textem (2–4 věty, velké písmo), ukazatel postupu („Část 2 z 5: Výběr fotek“) a **velká zelená tlačítka „Další ▶“**, menší „◀ Zpět“ a „Ukončit průvodce“. Zbytek obrazovky ztmavne a **popisovaný prvek je vysvícený** v rozhraní (tlustý pulzující rámeček), karta stojí vedle něj. Krok, jehož prvek teď není vidět (např. chybí klíč AI), se přeskočí.
+- **Učení zkoušením:** na výběru roků průvodce vyzve „Klepněte na rok, potom na album“ – vysvícená plocha je klikací a průvodce pokračuje sám, až se otevře fotka. Tlačítko **„Vyber za mě“** to udělá místo uživatele (Pokračovat v popisování, jinak první dlaždice).
+- **Obsah:** záložky Popisovat fotky / Prohlížet alba, tlačítko Jak na to, výběr roku (Pokračovat, dlaždice, procenta, palma), fotka a šipky, pole popisku, Diktovat, Korektura, Schválit a další / Další – bez popisku, Zpět, pás miniatur, Vybrat složku, stavový řádek, **Stream Deck** (volitelný), Prohlížet alba, závěr se shrnutím ve třech bodech.
+- **Stream Deck v průvodci:** obrázek šesti tlačítek ve stejných barvách a s týmiž nápisy jako skutečná tlačítka – pro popisování, pro výběr roků (šipky, Otevřít, Zpět) a pro okna s volbami. Uživatel může **zmáčknout skutečné tlačítko** (nebo klepnout na obrázek) a průvodce ukáže, co dělá; Stream Deck v tu chvíli zobrazuje stejné rozložení. V ostatních krocích má Stream Deck v horní řadě **◀ Zpět · Konec · Další ▶** pro ovládání průvodce.
+- **Upřesnění 16. 12. 2026:** (1) Krok o procentech a palmě vysvítí **dlaždici, která obě značky skutečně má**; když taková není, vezme dlaždici s aspoň jednou z nich, a když žádná, doplní značky **jen na ukázku** na první dlaždici (s poznámkou v textu; po kroku zmizí). (2) Krok o pásu miniatur ukazuje **skutečné ikony** značek (✓, tužka, ✎, –, ✕) s popisem, ne jen jejich slovní popis.
+- **Klávesy:** Enter a → = Další, ← = Zpět, Esc = ukončit. Průvodce nic nemění na fotkách ani v nastavení; jediná skutečná akce je otevření složky při zkoušení.
+
 ### 2.8 Automatické aktualizace (schváleno 12. 11. 2026)
 - Zdroj: **GitHub Releases** repozitáře (veřejné, bez přihlášení). Nástroj **Velopack** (MIT): instalace do profilu uživatele bez práv správce, rozdílové aktualizace, kontrola celistvosti.
 - **Dva kanály:**
@@ -487,6 +518,25 @@ Na přání uživatele (12. 12. 2026): přepis 30 s řeči vycházel na ~2 Kč. 
 5. **Čtecí režim – implementováno:** hlavní obrazovka s dovolenými a vyhledáváním (2.11), obě varianty čtení (2.3). Plánováno: „Pustit na televizi“ (2.3.1) a DLNA server pro TV (2.3.2).
 6. Tablet jako druhá obrazovka PC (kap. 9): poslech v domácí síti, párování QR kódem, probuzení PC.
 7. **Stream Deck Mini a místo z GPS v Pracovně – navrženo (2.16)**, pořadí v 2.16.3. Vzhled aplikace zůstává; program jde plně ovládat i bez Stream Decku.
+
+## 10.1 Zkušební varianta pro snadnější ovládání (13. 12. 2026)
+
+- Samostatné sestavení s prázdným souborem `preview.flag` vedle programu nemění automatické spouštění ve Windows. Sdílí knihovnu a nastavení s instalovanou verzí. Spouští se jen jedna verze současně.
+- V nastavení lze přepínat původní (výchozí) a jednoduché rozhraní nad stejným katalogem. Volba přežije restart. Jednoduchá varianta přímo pojmenuje popisování a prohlížení, zvýrazní hlavní akce a nabídne vedle dovolených i další alba.
+- Čtení přeskočí prázdný úvod při listování a přehrávání. Na celé obrazovce bude dostupný návrat myší. Vyhledávání má opakovaně využívat připravené údaje.
+- Automatické určení polohy je opět výchozí pro popisované fotky (2.16.9). Po prvním neprázdném psaném nebo přepsaném textu jde zmenšený náhled do AI. Pouhé otevření, zapnutí mikrofonu, prohlížení a přeskočení prázdné fotky dotaz nespustí. Správce může automatiku vypnout. Stejný hledaný výraz není třeba opakovaně posílat AI.
+- Vyzkoušet přímé promítání z PC dle 2.3.1. Po výběru přijímače zpřístupnit jen aktuální dočasný snímek vybrané TV, po ukončení přenos zavřít. Alternativou je zrcadlení obrazovky. Server alb podle 2.3.2 a párování tabletu zůstávají na později.
+
+### 10.1.1 Návrh živých tlačítek Stream Deck Mini (13. 12. 2026)
+
+Samostatná klikací ukázka `streamdeck/navrh.html` slouží k posouzení vzhledu a změn funkcí. Stávající doplněk, profily a zkratky zůstávají beze změny. Šipky jsou vždy nahoře po stranách. Horní prostřední tlačítko ovládá mikrofon nebo přehrávání alba. Při nahrávání je dostupné jen zastavení. Korektura je volitelná a není na prázdné fotce. Při čtení spodní řada nabízí návrat k albům, zobrazení na celé obrazovce a TV. Přijímač vybírá uživatel na počítači. Barva je vždy doplněna tvarem a textem. Před nasazením ověřit čitelnost na skutečných tlačítkách.
+
+### 10.1.2 Výběr fotek podle roku (13. 12. 2026)
+
+- V jednoduchém ovládání nahradí strom v obou záložkách obrázkový výběr. Při spuštění se nabídnou roky od nejnovějšího a návrat k poslední práci. Původní vzhled včetně stromu lze vrátit v nastavení. Zkušební sestavení předvolí jednoduché ovládání.
+- Rok vychází z data pořízení v katalogu, jinak z nejbližšího názvu složky s rokem. Zbytek patří pod „Bez roku“. Složka s více roky se nabídne v příslušných letech. Během prvního načítání se zařazení zpřesňuje. Výběr nemění uspořádání souborů.
+- Dlaždice roku ukáže místní náhledy, počet fotek a příklady alb. Po výběru roku jsou na jedné úrovni alba (např. Léto, dovolená). Pokud se album skládá z více složek, vpravo se nabídnou všechny složky s vlastními fotkami bez dalšího rozbalování, včetně fotek přímo v albu. Jediná složka se otevře rovnou. Ve Čtení lze také otevřít celé album.
+- Po výběru se otevře popisování nebo prohlížení. Při návratu zůstane zachovaný výběr. Popisek se před odchodem uloží. Náhledy i souhrny se vytvářejí bez AI.
 
 ## 11. Otevřené otázky
 

@@ -1,0 +1,64 @@
+/* Průvodce programem (specifikace 2.18) */
+.helpbtn{border-color:var(--accent);color:var(--accent);font-weight:700}
+.helpbtn svg{width:22px;height:22px}
+.helpbtn.tour-hint{animation:tourHint 1s ease-in-out 6}
+@keyframes tourHint{50%{background:var(--accent);color:var(--accent-ink);box-shadow:0 0 0 6px var(--sel)}}
+
+.tour{position:fixed;inset:0;z-index:35;pointer-events:none;font-size:21px;line-height:1.45}
+.tour-dim,.tour-block,.tour-card{position:fixed;pointer-events:auto}
+.tour-dim{background:rgba(5,10,8,.62)}
+.tour-block{background:transparent}
+.tour-ring{position:fixed;pointer-events:none;border:5px solid var(--sel);border-radius:14px;
+  box-shadow:0 0 22px 6px var(--sel);animation:tourRing 1.6s ease-in-out infinite;transition:all .25s}
+@keyframes tourRing{50%{box-shadow:0 0 6px 2px var(--sel)}}
+@media (prefers-reduced-motion:reduce){.tour-ring,.helpbtn.tour-hint{animation:none}}
+
+.tour-card{width:min(580px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:var(--surface);color:var(--ink);
+  border:3px solid var(--accent);border-radius:18px;padding:22px 26px;display:grid;gap:16px;box-shadow:0 22px 60px rgba(0,0,0,.45);
+  transition:left .25s,top .25s}
+.tour-card h2{margin:0;font-size:30px;line-height:1.2}
+.tour-text ol{margin:8px 0;padding-left:1.4em}
+.tour-text li{margin:4px 0}
+.tour-part{display:grid;gap:6px;font-size:16px;color:var(--muted)}
+.tour-bar{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+.tour-bar span{height:8px;border-radius:9px;background:var(--line)}
+.tour-bar .done{background:var(--accent-soft);box-shadow:inset 0 0 0 2px var(--accent)}
+.tour-bar .now{background:var(--accent)}
+.tour-btns{display:grid;grid-template-columns:1fr 1.6fr;gap:12px}
+.tour-btns .b{min-height:60px;font-size:21px}
+.tour-btns .big{font-size:23px}
+.tour-btns .b:disabled{opacity:.7;cursor:wait}
+.tour-links{display:flex;justify-content:space-between;gap:12px;font-size:17px}
+.tour-links .linkbtn{color:var(--muted)}
+.tour-links .linkbtn:last-child{margin-left:auto}
+
+/* Stream Deck Mini – obrázek šesti tlačítek ve stejných barvách jako skutečná tlačítka */
+.sd{display:grid;grid-template-columns:repeat(3,104px);gap:12px;justify-content:center;background:#141816;padding:16px;border-radius:20px;
+  width:max-content;margin:0 auto;box-shadow:inset 0 -4px 0 #000}
+.sd-k{width:104px;height:104px;border-radius:14px;border:3px solid;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  font:inherit;font-size:15px;font-weight:700;line-height:1.1;text-align:center;cursor:pointer;padding:4px;transition:transform .12s}
+.sd-k svg{width:38px;height:38px}
+.sd-k:hover{transform:scale(1.05)}
+.sd-k.hit{outline:5px solid var(--sel);outline-offset:3px;transform:scale(1.07)}
+.sd-plain{background:#fff;color:#17201c;border-color:#c9d3cd}
+.sd-mic{background:#2b684b;color:#fff;border-color:#2b684b}
+.sd-skip{background:#e8eee9;color:#38423d;border-color:#8f9a94;border-style:dashed}
+.sd-blank{background:#000;color:#000;border-color:#000}
+.sd-off{background:#2a302d;color:#6d7a73;border-color:#3a423e}
+.sd-amber{background:#fbe9c8;color:#9a5b00;border-color:#d98a00}
+.sd-blue2{background:#dce8f6;color:#2f5f9a;border-color:#3d6fa8}
+.sd-grey{background:#e8eee9;color:#38423d;border-color:#8f9a94}
+.tour-say{margin:0;min-height:3em;background:var(--accent-soft);border-radius:12px;padding:10px 14px;font-size:19px}
+
+@media (max-width:700px),(max-height:700px){
+  .tour{font-size:18px}
+  .tour-card h2{font-size:24px}
+  .sd{grid-template-columns:repeat(3,80px)}
+  .sd-k{width:80px;height:80px;font-size:13px}
+  .sd-k svg{width:28px;height:28px}
+}
+
+.tour-legend{list-style:none;margin:10px 0 0;padding:0}
+.tour-legend li{display:flex;align-items:center;gap:12px;margin:6px 0}
+.tour-ico{position:static!important;flex:none;display:inline-grid}
+.tour-text small{opacity:.8}

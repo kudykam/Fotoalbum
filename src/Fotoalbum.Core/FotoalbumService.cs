@@ -3,12 +3,16 @@ using Fotoalbum.Core.Ai;
 namespace Fotoalbum.Core;
 
 public sealed record StateDto(bool Configured, string? Root, string? RootName, bool ExifToolOk, string? ExifToolVersion,
-    string? LastFolder, int PendingWrites, string? Problem, bool AutoImport, int TextSize, int? FolderPanelWidth = null, int? ThumbnailPanelWidth = null, string? ReadingLayout = null);
+    string? LastFolder, int PendingWrites, string? Problem, bool AutoImport, int TextSize, int? FolderPanelWidth = null, int? ThumbnailPanelWidth = null, string? ReadingLayout = null, bool SimpleUi = false, bool AutoLocate = true);
 
 /// <param name="OwnTotal">Fotky přímo ve složce (bez podsložek).</param>
 /// <param name="First">Nejstarší známé datum fotky ve složce i podsložkách (pro řazení podle data).</param>
 public sealed record FolderDto(string Path, string Name, string Kind, bool KindInherited, int Total, int Handled, int Done,
-    List<FolderDto> Children, bool Complete, int OwnTotal = 0, int OwnHandled = 0, string? First = null, string? CompletionBatch = null);
+    List<FolderDto> Children, bool Complete, int OwnTotal = 0, int OwnHandled = 0, string? First = null, string? CompletionBatch = null, string? Cover = null, int CoverRotation = 0,
+    List<FolderYearDto>? Years = null);
+
+/// <summary>Jen vlastní fotky složky. Nedatované se při zobrazení přiřadí podle názvu složky.</summary>
+public sealed record FolderYearDto(string Year, int Count, string Cover, int Rotation, int Handled = 0);
 
 public sealed record FolderCompletionDto(string Batch, List<string> Paths, List<PhotoDto>? Photos);
 
@@ -65,11 +69,11 @@ public sealed class FotoalbumService : IDisposable
     {
         _paths = paths;
         _settings = new SettingsStore(paths);
+        Db = new CatalogDb(paths.CatalogFile);
         Ai = new AiService(aiHandler is null ? new HttpClient() : new HttpClient(aiHandler), secrets ?? new FileSecretStore(paths.DataDir),
             () => _settings.Current, cost => _settings.Update(s => s.AiCostUsd += cost),
             (kind, model, cost) => { try { Db.AddUsage(kind, model, cost); } catch { } });
         _recycleFactory = recycleFactory ?? (root => new FolderRecycleBin(root));
-        Db = new CatalogDb(paths.CatalogFile);
         Thumbs = new Thumbnails(paths.ThumbDir);
         Writer = new MetadataWriter(Db, () => _library, () => _exif, writeDelay);
         Reload();
@@ -101,8 +105,8 @@ public sealed class FotoalbumService : IDisposable
     {
         var lib = _library;
         return new StateDto(lib is not null, lib?.Root, lib is null ? null : Path.GetFileName(lib.Root.TrimEnd(Path.DirectorySeparatorChar)),
-            _exif is not null, _exif?.TryVersion(), Db.GetState("last_folder"), Writer.PendingCount + Db.GetPendingWrites().Count, _problem,
-            _settings.Current.AutoImport, _settings.Current.TextSize, _settings.Current.FolderPanelWidth, _settings.Current.ThumbnailPanelWidth, _settings.Current.ReadingLayout);
+            _exif is not null, _exif?.TryVersion(), Db.GetState("last_folder"), Writer.PendingCount + Db.CountPendingWrites(), _problem,
+            _settings.Current.AutoImport, _settings.Current.TextSize, _settings.Current.FolderPanelWidth, _settings.Current.ThumbnailPanelWidth, _settings.Current.ReadingLayout, Settings.SimpleUi, Settings.AutoLocate);
     }
 
     /// <summary>Nastaví kanál aktualizací (stable / test).</summary>
@@ -112,8 +116,11 @@ public sealed class FotoalbumService : IDisposable
         _settings.Update(s => { s.UpdateChannel = channel; s.UpdateChannelChosen = true; });
     }
 
-    public void Configure(string? photoRoot, string? exifToolPath, bool? autoImport = null, int? textSize = null)
+    public void Configure(string? photoRoot, string? exifToolPath, bool? autoImport = null, int? textSize = null,
+        bool? simpleUi = null, bool? autoLocate = null)
     {
+        if (simpleUi.HasValue) _settings.Update(s => s.SimpleUi = simpleUi.Value);
+        if (autoLocate.HasValue) _settings.Update(s => s.AutoLocate = autoLocate.Value);
         if (autoImport is { } ai) _settings.Update(s => s.AutoImport = ai);
         if (textSize is { } ts) _settings.Update(s => s.TextSize = Math.Clamp(ts, 80, 140));
         if (photoRoot is not null)
@@ -124,7 +131,7 @@ public sealed class FotoalbumService : IDisposable
             _settings.Update(s => s.PhotoRoot = full);
         }
         if (exifToolPath is not null) _settings.Update(s => s.ExifToolPath = exifToolPath.Trim().Length == 0 ? null : exifToolPath.Trim());
-        Reload();
+        if (photoRoot != null || exifToolPath != null) Reload();
     }
 
     public void SetReadingLayout(string layout)
@@ -148,7 +155,8 @@ public sealed class FotoalbumService : IDisposable
 
     // Přehled složek na síťovém disku se čte pomalu: poslední výsledek se drží v paměti, vrací se hned
     // a na pozadí se obnovuje (stavy popisků se berou vždy čerstvé z databáze).
-    private (string Root, FolderNode Node, DateTime At)? _scan;
+    private sealed record Scan(string Root, FolderNode Node, DateTime At);
+    private volatile Scan? _scan;
     private int _scanning;
 
     private sealed record ScanDto(string Path, string Name, List<string> Photos, List<ScanDto> Children);
@@ -165,7 +173,7 @@ public sealed class FotoalbumService : IDisposable
         catch { }
     }
 
-    private (string Root, FolderNode Node, DateTime At)? LoadScan(string root)
+    private Scan? LoadScan(string root)
     {
         try
         {
@@ -175,7 +183,7 @@ public sealed class FotoalbumService : IDisposable
             var dto = System.Text.Json.JsonSerializer.Deserialize<ScanDto>(doc.RootElement.GetProperty("tree").GetRawText(),
                 new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
             FolderNode From(ScanDto d) { var n = new FolderNode(d.Path, d.Name); n.PhotoPaths.AddRange(d.Photos); foreach (var c in d.Children) n.Children.Add(From(c)); return n; }
-            return dto is null ? null : (root, From(dto), DateTime.MinValue);
+            return dto is null ? null : new Scan(root, From(dto), DateTime.MinValue);
         }
         catch { return null; }
     }
@@ -192,19 +200,20 @@ public sealed class FotoalbumService : IDisposable
             if (DateTime.UtcNow - c.At > TimeSpan.FromSeconds(15) && Interlocked.CompareExchange(ref _scanning, 1, 0) == 0)
                 Task.Run(() =>
                 {
-                    try { var n = lib.ScanTree(); _scan = (lib.Root, n, DateTime.UtcNow); SaveScan(lib.Root, n); } catch { }
+                    try { var n = lib.ScanTree(); _scan = new Scan(lib.Root, n, DateTime.UtcNow); SaveScan(lib.Root, n); } catch { }
                     finally { Volatile.Write(ref _scanning, 0); }
                 });
         }
         else
         {
             node = lib.ScanTree();
-            _scan = (lib.Root, node, DateTime.UtcNow);
+            _scan = new Scan(lib.Root, node, DateTime.UtcNow);
             SaveScan(lib.Root, node);
         }
         var recs = Db.GetPhotos(node.AllPhotoPaths());
         var kinds = Db.GetFolderKinds();
         var completions = Db.GetCompletionBatches();
+        var withYears = Settings.SimpleUi;
         return Map(node);
 
         FolderDto Map(FolderNode n)
@@ -213,12 +222,24 @@ public sealed class FotoalbumService : IDisposable
             var kind = FolderKind.Normalize(kinds.GetValueOrDefault(n.Path)) ?? FolderKind.Everyday;
             var children = n.Children.Select(Map).ToList();
             int done = 0, handled = 0, total = 0;
-            string? first = null;
+            string? first = null, cover = null;
+            var years = new Dictionary<string, FolderYearDto>();
             foreach (var p in n.PhotoPaths)
             {
                 var r = recs.GetValueOrDefault(p);
                 var st = r?.Status ?? PhotoStatus.None;
                 if (st == PhotoStatus.MarkedDelete) continue;
+                cover ??= p;
+                if (withYears)
+                {
+                    var year = r?.DateTaken is { Length: >= 4 } date && int.TryParse(date.AsSpan(0, 4), out var y)
+                        && y is >= 1000 and <= 2999 ? date[..4] : "";
+                    var isHandled = st is PhotoStatus.Done or PhotoStatus.Manual or PhotoStatus.Skip ? 1 : 0;
+                    if (years.TryGetValue(year, out var group))
+                        years[year] = group with { Count = group.Count + 1, Handled = group.Handled + isHandled };
+                    else
+                        years[year] = new FolderYearDto(year, 1, p, r?.Rotation ?? 0, isHandled);
+                }
                 total++;
                 if (st is PhotoStatus.Done or PhotoStatus.Manual) { done++; handled++; }
                 else if (st == PhotoStatus.Skip) handled++;
@@ -228,7 +249,8 @@ public sealed class FotoalbumService : IDisposable
                 if (c.First is { } d && (first is null || string.CompareOrdinal(d, first) < 0)) first = d;
             return new FolderDto(n.Path, n.Name, kind, false, total + children.Sum(c => c.Total),
                 handled + children.Sum(c => c.Handled), done + children.Sum(c => c.Done), children, total > 0 && handled == total,
-                total, handled, first, completions.GetValueOrDefault(n.Path));
+                total, handled, first, completions.GetValueOrDefault(n.Path), cover,
+                cover == null ? 0 : recs.GetValueOrDefault(cover)?.Rotation ?? 0, withYears ? years.Values.ToList() : null);
         }
     }
 
@@ -355,7 +377,9 @@ public sealed class FotoalbumService : IDisposable
     public SearchIndexDto GetSearchIndex()
     {
         var lib = Library;
-        var root = lib.ScanTree();
+        var cached = _scan;
+        var root = cached != null && cached.Root == lib.Root && DateTime.UtcNow - cached.At < TimeSpan.FromMinutes(1)
+            ? cached.Node : lib.ScanTree();
         var kinds = Db.GetFolderKinds();
         var intros = Db.GetAlbumIntros();
         var all = root.AllPhotoPaths().ToList();
@@ -621,7 +645,15 @@ public sealed class FotoalbumService : IDisposable
     public void Shutdown()
     {
         Writer.FlushAll();
-        try { BackupCatalog(); } catch (IOException) { /* záloha se zkusí příště */ }
+        // Záloha celého katalogu je pomalá, proto se při zavírání dělá jen když poslední není čerstvá (zavírání okna má být rychlé).
+        try { if (!RecentBackupExists(TimeSpan.FromHours(6))) BackupCatalog(); } catch (IOException) { /* záloha se zkusí příště */ }
+    }
+
+    private bool RecentBackupExists(TimeSpan age)
+    {
+        var dir = _library is { } lib ? Path.Combine(lib.DatabaseDir, "zaloha") : null;
+        if (dir is null || !Directory.Exists(dir)) return false;
+        return Directory.EnumerateFiles(dir, "katalog-*.db").Any(f => DateTime.Now - File.GetLastWriteTime(f) < age);
     }
 
     // ---------- pomocné ----------

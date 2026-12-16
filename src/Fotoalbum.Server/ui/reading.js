@@ -9,11 +9,18 @@ const B = {
 
 function updateView() {
   const active = !$("work").hidden, work = S.view === "work";
-  $("workActions").hidden = !active || !work;
+  const picker = picking();
+  document.body.dataset.page = work ? "work" : "reading";
+  const workSearch = work && !!picker && searchActive();
+  $("years").hidden = !picker || workSearch;
+  $("folderPanel").hidden = $("folderGrip").hidden = !!S.state?.simpleUi;
+  $("chooseFolder").hidden = !S.state?.simpleUi || picker || !work;
+  $("work").classList.toggle("picking", !!picker);
+  $("workActions").hidden = !active || !work || picker;
   $("viewTabs").hidden = !active;
-  $("albumSearch").hidden = !active || work || !!B.reader;
-  $("workspace").hidden = $("rail").hidden = $("thumbGrip").hidden = !work;
-  $("library").hidden = work;
+  $("albumSearch").hidden = !active || (work && !picker) || !!B.reader;
+  $("workspace").hidden = $("rail").hidden = $("thumbGrip").hidden = !work || picker;
+  $("library").hidden = work ? !workSearch : picker;
   $("work").classList.toggle("browse", !work);
   // otevřené album zabere celé okno programu (bez záhlaví a stromu složek)
   $("app").classList.toggle("reading-full", !work && !!(B.reader || B.intro));
@@ -28,8 +35,10 @@ function updateView() {
 }
 
 function resetLibrary() {
+  stopTv();
   stopAutoplay();
   ++B.loadId;
+  B.index = B.indexLoading = B.searchRequest = null;
   B.loading = false;
   B.reader?.controller.abort();
   B.reader = B.intro = null;
@@ -38,7 +47,10 @@ function resetLibrary() {
 
 async function showView(view) {
   if (S.busy || S.aiWorking || R.starting || !confirmIntroLeave()) return;
-  if (S.view === view && !B.reader) return;
+  if (S.view === view && !B.reader) {
+    if (S.state.simpleUi && view === "work" && !Y.picking) await backToYears();
+    return;
+  }
   if (document.fullscreenElement) await document.exitFullscreen();
   if (R.on) await recStop();
   if (S.view === "work") {
@@ -48,14 +60,16 @@ async function showView(view) {
   }
   stopAutoplay();
   S.view = view;
+  Y.picking = true;
   resetLibrary();
   updateView();
-  if (view === "work") { renderAll(false); stopStatus(); }
+  if (view === "work") { if (!picking()) { renderAll(false); stopStatus(); } }
   else { await loadAlbums(); watchStatus(); }
 }
 
 /** Dlaždice dovolených – jen údaje z databáze, je to okamžité. */
 async function loadAlbums() {
+  if (S.state.simpleUi) { renderLibrary(); return; }
   const id = ++B.loadId;
   B.loading = true;
   if (!B.reader && !B.intro) renderLibrary();
@@ -80,7 +94,9 @@ function watchStatus() {
       if (before && (before.indexed !== B.status.indexed || before.running !== B.status.running)) {
         B.index = null;
         if (searchActive()) renderLibrary();
-        else if (!B.reader && !B.intro && !B.loading) loadAlbums();
+        else if (picking() && Y.year === null && (!B.status.running || Date.now() - treeLast > 60000))
+          loadTree().catch(fail);
+        else if (!S.state.simpleUi && !B.reader && !B.intro && !B.loading) loadAlbums();
       }
       else if (!before && !B.reader && !B.intro) renderLibrary();
     } catch { }
@@ -96,7 +112,19 @@ function statusNote() {
 }
 async function loadIndex() {
   if (B.index) return B.index;
-  if (!B.indexLoading) B.indexLoading = api("GET", "/api/search/index").then(r => { B.index = r; return r; }).finally(() => { B.indexLoading = null; });
+  if (!B.indexLoading) {
+    const request = api("GET", "/api/search/index").then(index => {
+      if (request !== B.indexLoading) return;
+      index.byFolder = new Map();
+      for (const photo of index.photos) {
+        const path = folderOf(photo.path);
+        if (!index.byFolder.has(path)) index.byFolder.set(path, []);
+        index.byFolder.get(path).push(photo);
+      }
+      B.index = index;
+    }).finally(() => { if (request === B.indexLoading) B.indexLoading = null; });
+    B.indexLoading = request;
+  }
   return B.indexLoading;
 }
 
@@ -125,9 +153,14 @@ function makeSearch(query, intent) {
     .filter(word => !searchStopWords.has(word) && !/^\d{4}$/.test(word) && !seasonNames[word]);
   const from = intent?.from, to = intent?.to;
   return (text, date) => {
-    const normalized = normalizeSearch(text), tokens = searchWords(normalized);
-    const stems = new Set(tokens.map(searchStem));
-    if (!terms.every(word => tokens.includes(word) || stems.has(searchStem(word)))) return false;
+    const tokens = terms.length || !date ? (Array.isArray(text) ? text : searchWords(text)) : [];
+    if (terms.length) {
+      let stems = null;
+      // stačí část slova (guatem → Guatemala); u slov kratších než 3 znaky jen celé slovo
+      const found = word => tokens.includes(word) || (word.length >= 3 && tokens.some(t => t.includes(word)))
+        || (stems ??= new Set(tokens.map(searchStem))).has(searchStem(word));
+      if (!terms.every(found)) return false;
+    }
     const [year, month] = (date || "").slice(0, 10).split("-").map(Number);
     const season = month ? seasonOf(month) : null;
     const seasonYear = season === "zima" && month < 3 ? year - 1 : year;
@@ -157,7 +190,14 @@ function queueSearch() {
 async function interpretSearch(query, id) {
   if (!S.ai?.hasKey || !navigator.onLine || query.trim().split(/\s+/).length < 2) return;
   try {
-    const intent = await api("POST", "/api/ai/search", { query });
+    if (B.searchRequest?.query !== query) {
+      const request = api("POST", "/api/ai/search", { query }).catch(error => {
+        if (B.searchRequest?.request === request) B.searchRequest = null;
+        throw error;
+      });
+      B.searchRequest = { query, request };
+    }
+    const intent = await B.searchRequest.request;
     if (B.queryId !== id || query !== $("searchQuery").value || !intent
       || !(intent.terms?.length || intent.from || intent.to)) return;
     B.intent = intent;
@@ -204,15 +244,22 @@ function cardHtml({ path, photo, cover, rotation, title, sub }) {
 }
 
 function renderLibrary() {
-  if (S.view === "work" || B.reader || B.intro) return;
+  const work = S.view === "work";
+  if (B.reader || B.intro || (work && !(S.state.simpleUi && Y.picking))) return;
   const el = $("library"), query = $("searchQuery").value.trim();
+  if (S.state.simpleUi) {
+    $("years").hidden = !!query;
+    el.hidden = !query;
+    $("work").classList.toggle("picking", work || !query);
+    if (!query) { renderYears(); return; }
+  }
   const head = `<div class="library-head"><h1>${query ? "Hledání" : "Dovolené"}</h1></div>`;
   if (!query) {
     const summaries = new Map((B.albums || []).map(album => [album.path, album]));
     function addMarkedFolders(folder) {
       if (!folder) return;
       if (folder.kind === "dovolena" && !summaries.has(folder.path))
-        summaries.set(folder.path, { path: folder.path, name: folder.name, count: folder.total, from: folder.first });
+        summaries.set(folder.path, { path: folder.path, name: folder.name, count: folder.total, from: folder.first, cover: folder.cover, coverRotation: folder.coverRotation });
       for (const child of folder.children) addMarkedFolders(child);
     }
     if (B.loading || !B.albums) addMarkedFolders(S.tree);
@@ -234,17 +281,18 @@ function renderLibrary() {
   }
   const match = makeSearch(query, B.intent);
   const folders = new Map(B.index.folders.map(f => [f.path, f]));
-  const byFolder = new Map();
-  for (const p of B.index.photos) { const f = folderOf(p.path); if (!byFolder.has(f)) byFolder.set(f, []); byFolder.get(f).push(p); }
+  const byFolder = B.index.byFolder;
   const albumHits = [], photoHits = [];
   for (const f of folders.values()) {
-    const text = [f.path, f.name, f.intro].join(" ");
+    const text = f._t ??= searchWords([f.path, f.name, f.intro].join(" "));
     const photos = byFolder.get(f.path) || [];
     const albumByText = match(text, null);
-    if (albumByText || photos.some(p => match(text, p.date))) albumHits.push(f);
+    if (albumByText || (photos.length && photos.some(p => match(text, p.date)))) albumHits.push(f);
     // fotky z alba nalezeného podle názvu zastupuje samo album; zvlášť se ukážou jen ty, které sedí i vlastním textem
-    for (const p of photos)
-      if (albumByText ? match([p.title, p.caption].join(" "), p.date) : match([text, p.title, p.caption].join(" "), p.date)) photoHits.push(p);
+    for (const p of photos) {
+      const own = p._t ??= searchWords([p.title, p.caption].join(" "));
+      if (albumByText ? match(own, p.date) : match(text.concat(own), p.date)) photoHits.push(p);
+    }
   }
   const shownPhotos = photoHits.slice(0, 300);
   el.innerHTML = head + statusNote() + (!albumHits.length && !photoHits.length ? '<p role="status">Hledání nic nenašlo.</p>'
@@ -259,12 +307,22 @@ function renderLibrary() {
   wireCards(el);
 }
 function wireCards(el) {
+  const albums = new Map(B.albums?.map(a => [a.path, a]));
+  const indexed = new Map(B.index?.folders.map(f => [f.path, f]));
+  const tree = new Map();
+  function visit(folder) {
+    if (!folder) return;
+    tree.set(folder.path, folder);
+    folder.children.forEach(visit);
+  }
+  visit(S.tree);
   for (const button of el.querySelectorAll("[data-album]")) {
     const path = button.dataset.album;
-    const album = B.albums?.find(item => item.path === path);
-    const folder = findNode(S.tree, path);
-    const meta = album || B.index?.folders.find(item => item.path === path) || folder || { path };
-    button.onclick = () => openReader(meta, button.dataset.photo || undefined);
+    const album = albums.get(path);
+    const folder = tree.get(path);
+    const meta = album || indexed.get(path) || folder || { path };
+    button.onclick = S.view === "work" ? () => openFoundFolder(path, button.dataset.photo || undefined).catch(fail)
+      : () => openReader(meta, button.dataset.photo || undefined);
     if (!button.dataset.photo && (album || folder)) {
       button.oncontextmenu = event => {
         event.preventDefault();
@@ -294,7 +352,9 @@ async function openReader(meta, photoPath) {
   B.reader?.controller.abort();
   stopAutoplay();
   if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
-  const album = meta.photos ? meta : { path: meta.path, name: meta.name, intro: meta.intro || "", photos: null };
+  const album = meta.photos ? meta : { path: meta.path, name: meta.name, intro: meta.intro || "", photos: null, scope: meta.scope };
+  B.captioned = B.preferCaptioned ?? true;
+  B.captionVisible = true;
   const preview = photoPath || (!B.captioned && !album.intro ? meta.cover : null);
   B.reader = { album, photoPath: null, want: photoPath, preview, previewRotation: preview === meta.cover ? meta.coverRotation : 0,
     controller: new AbortController() };
@@ -307,6 +367,7 @@ async function openReader(meta, photoPath) {
     try {
       const r = await api("GET", url + "&quick=true", undefined, false, reader.controller.signal);
       if (B.reader !== reader) return;
+      if (album.scope) r.photos = album.scope(r.photos);
       Object.assign(album, r);
     } catch (error) {
       if (B.reader === reader) { B.reader = null; updateView(); renderLibrary(); fail(error); }
@@ -314,13 +375,20 @@ async function openReader(meta, photoPath) {
     }
   }
   startReader();
-  if (!album.photos.length) return;
   try {
     const detailed = await api("GET", url, undefined, false, reader.controller.signal);
     if (B.reader !== reader || B.intro) return;
-    if (JSON.stringify(album.photos) === JSON.stringify(detailed.photos)) return;
+    if (album.scope) detailed.photos = album.scope(detailed.photos);
+    const wasEmpty = !album.photos.length;
+    const old = album.photos;
+    if (album.intro === detailed.intro && old.length === detailed.photos.length && old.every((p, i) => {
+      const d = detailed.photos[i];
+      return p.path === d.path && p.caption === d.caption && p.title === d.title && p.date === d.date && p.rotation === d.rotation;
+    })) return;
     Object.assign(album, detailed);
-    if (reader.photoPath !== null && !readerPhotos().some(photo => photo.path === reader.photoPath))
+    if (wasEmpty || !album.photos.length) { stopAutoplay(); startReader(); return; }
+    if (!readerPhotos().length) B.captioned = false;
+    if ((reader.photoPath !== null || !album.intro.trim()) && !readerPhotos().some(photo => photo.path === reader.photoPath))
       reader.photoPath = readerPhotos()[0]?.path ?? null;
     renderReader();
   } catch (error) {
@@ -344,26 +412,30 @@ function readerPhotos() {
 function readerKey(event) {
   if (!B.reader?.album.photos || B.intro || !$("folderMenu").hidden) return;
   if (event.ctrlKey || event.altKey || event.metaKey || event.target.closest("input, textarea, select, [contenteditable]")) return;
-  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  const space = event.key === " " && !event.target.closest("button");
+  if (!space && event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
   event.preventDefault();
   readerStep(event.key === "ArrowLeft" ? -1 : 1);
 }
 
 function readerStep(delta, wrap = false) {
-  if (!B.reader.album.photos) return;
+  if (!B.reader?.album.photos || B.intro) return;
   const photos = readerPhotos();
   if (!photos.length) return;
   let index = photos.findIndex(photo => photo.path === B.reader.photoPath) + delta;
-  if (wrap && index >= photos.length) index = -1;
-  if (index < -1 || index >= photos.length) return;
+  const first = B.reader.album.intro?.trim() ? -1 : 0;
+  if (wrap && index >= photos.length) index = first;
+  if (index < first || index >= photos.length) return;
   B.reader.photoPath = photos[index]?.path ?? null;
   renderReader();
 }
 function stopAutoplay() { clearInterval(B.autoplay); B.autoplay = null; }
 function closeReader() {
+  stopTv();
   if (document.fullscreenElement) document.exitFullscreen().catch(fail);
   B.reader?.controller.abort();
   stopAutoplay(); B.reader = null; updateView(); renderLibrary();
+  if (picking()) { renderYears(true); return; }
   const focus = B.returnFocus;
   if (focus) [...$("library").querySelectorAll("[data-album]")]
     .find(button => button.dataset.album === focus.path && (button.dataset.photo || undefined) === focus.photoPath)?.focus();
@@ -410,6 +482,7 @@ function renderReader() {
     return;
   }
   if (!album.photos.length) {
+    if (tv.active) stopTv();
     reader.innerHTML = `<div class="reader-tools"><button class="b small solid" id="readerBack">← Zpět na alba</button>
       <strong class="reader-album">${esc(albumTitle(album))}</strong></div><div class="reader-loading">V této složce nejsou žádné fotky.</div>`;
     $("readerBack").onclick = closeReader;
@@ -423,18 +496,20 @@ function renderReader() {
   const photoMode = !!photo || fullScreen;
   reader.classList.toggle("reader-photo-mode", photoMode);
   const caption = (photo ? photo.caption : album.intro)?.trim();
+  const canGoBack = photo && (photo !== photos[0] || album.intro?.trim());
   const position = photo ? "Fotka " + (photos.indexOf(photo) + 1) + " z " + photos.length : "Úvod alba";
   const focused = reader.contains(document.activeElement) ? document.activeElement.id : "";
   const sub = photo && folderOf(photo.path) !== album.path ? folderOf(photo.path).split("/").pop() : "";
   reader.innerHTML = `<div class="reader-tools">
     <button class="b small solid" id="readerBack">← Zpět na alba</button>
     <strong class="reader-album">${esc(albumTitle(album))}</strong>
+    <button class="b small" id="tvButton">${tv.active ? "Ukončit promítání" : "Pustit na TV"}</button>
     ${photo ? "" : '<label>Vzhled <select id="readerLayout"><option value="book">Kniha</option><option value="overlay">Fotka přes celou plochu</option></select></label>'}
-    <label class="toggle"><input id="captionOnly" type="checkbox" ${B.captioned ? "checked" : ""}> Jen fotky s popiskem</label>
-    <button class="b small" id="autoPlay" ${photos.length ? "" : "disabled"}>${B.autoplay ? "Zastavit přehrávání" : "Přehrávat samo"}</button>
+    <label class="toggle"><input id="captionOnly" type="checkbox" ${album.photos.some(p => p.caption.trim()) ? "" : "disabled"} ${B.captioned ? "checked" : ""}> Jen fotky s popiskem</label>
+    <button class="b small${B.autoplay ? " playing" : ""}" id="autoPlay" ${photos.length ? "" : "disabled"}>${B.autoplay ? "Zastavit přehrávání" : "Přehrávat samo"}</button>
     <button class="b small" id="fullScreen">${fullScreen ? "Ukončit celou obrazovku" : "Celá obrazovka"}</button>
     ${photo && caption ? `<button class="b small" id="toggleCaption">${B.captionVisible ? "Skrýt popisek" : "Ukázat popisek"}</button>` : ""}
-    ${!photo ? '<button class="b small" id="editIntro">Upravit úvod alba</button>' : ""}
+    ${!photo || (!album.intro?.trim() && photo === photos[0]) ? '<button class="b small" id="editIntro">' + (photo ? "Přidat úvod" : "Upravit úvod alba") + '</button>' : ""}
   </div>
   ${photoMode ? `<div class="reader-page photo-page" id="readerPage">${readerPhotoHtml(image,
     caption && (!photo || B.captionVisible) ? `<div class="reader-caption photo-caption"><p>${esc(caption)}</p></div>` : "")}</div>` : `
@@ -446,10 +521,14 @@ function renderReader() {
       ${photo?.caption || (!photo && album.intro) ? `<p>${esc(photo ? photo.caption : album.intro)}</p>` : ""}
     </div>
   </div>`}
-  <div class="reader-nav"><button class="b" id="readerPrev" ${photo ? "" : "disabled"}>← Předchozí</button>
+  ${fullScreen ? '<button class="b small exit-screen" id="exitScreen">Zpět z celé obrazovky</button>' : ""}
+  <div class="reader-nav"><button class="b" id="readerPrev" ${canGoBack ? "" : "disabled"}>← Předchozí</button>
     <span class="reader-status">${esc(!photo && !photos.length ? "Žádné fotky se zvoleným filtrem." : [sub, photo && fmtDate(photo.date), position].filter(Boolean).join(" · "))}</span>
     <button class="b" id="readerNext" ${photos.length && photo !== photos.at(-1) ? "" : "disabled"}>Další →</button></div>`;
   fitReaderPhoto(reader);
+  $("tvButton").onclick = () => tv.active ? stopTv() : chooseTv();
+  if ($("exitScreen")) $("exitScreen").onclick = () => document.exitFullscreen().catch(fail);
+  if (tv.active) sendSlide(reader, image, photo && !B.captionVisible ? "" : caption, photo ? fmtDate(photo.date) : albumTitle(album));
   if (focused) $(focused)?.focus({ preventScroll: true });
   $("readerBack").onclick = closeReader;
   if ($("readerLayout")) $("readerLayout").value = overlay ? "overlay" : "book";
@@ -461,8 +540,8 @@ function renderReader() {
     catch (error) { fail(error); }
   };
   if ($("captionOnly")) $("captionOnly").onchange = event => {
-    B.captioned = event.target.checked;
-    if (photo && !readerPhotos().includes(photo)) B.reader.photoPath = null;
+    B.preferCaptioned = B.captioned = event.target.checked;
+    if (photo && !readerPhotos().includes(photo)) B.reader.photoPath = readerPhotos()[0]?.path ?? null;
     if (!readerPhotos().length) stopAutoplay();
     renderReader();
   };
@@ -493,6 +572,7 @@ function confirmIntroLeave() {
 }
 
 function editAlbumIntro(album) {
+  stopTv();
   stopAutoplay();
   if (document.fullscreenElement) document.exitFullscreen().catch(fail);
   B.intro = { album, busy: false };
@@ -514,6 +594,9 @@ function editAlbumIntro(album) {
     const intro = $("introText").value.trim();
     await api("PUT", "/api/reading/intro", { path: album.path, intro });
     album.intro = intro;
+    const summary = B.albums?.find(a => a.path === album.path);
+    if (summary) summary.intro = intro;
+    B.index = B.indexLoading = null;
     B.intro = null;
     openReader(album);
   });
@@ -538,6 +621,7 @@ function editAlbumIntro(album) {
 
 for (const [view, id] of [["work", "workView"], ["reading", "readingView"]])
   $(id).onclick = () => showView(view).catch(fail);
+$("chooseFolder").onclick = () => backToYears().catch(fail);
 $("searchQuery").addEventListener("input", queueSearch);
 $("searchQuery").addEventListener("keydown", event => {
   if (event.key === "Enter" && !R.on) interpretSearch(event.target.value, ++B.queryId);

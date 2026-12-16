@@ -35,7 +35,8 @@ internal sealed class TrayContext : ApplicationContext
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         SynchronizationContext.SetSynchronizationContext(_ui);
 
-        var autostart = new ToolStripMenuItem("Spouštět s Windows") { CheckOnClick = true, Checked = IsAutostart() };
+        var preview = File.Exists(Path.Combine(AppContext.BaseDirectory, "preview.flag"));
+        var autostart = new ToolStripMenuItem("Spouštět s Windows") { CheckOnClick = true, Checked = IsAutostart(), Enabled = !preview };
         autostart.CheckedChanged += (_, _) => SetAutostart(autostart.Checked);
         var menu = new ContextMenuStrip { Font = new Font("Segoe UI", 11f) };
         menu.Items.Add("Otevřít Fotokroniku", null, (_, _) => ShowWindow()).Font = new Font("Segoe UI", 11f, FontStyle.Bold);
@@ -60,7 +61,7 @@ internal sealed class TrayContext : ApplicationContext
 
         // Fotoalbum se samo zařadí mezi programy spouštěné s Windows (aby fungovalo kopírování z karty);
         // když to uživatel v menu vypne, už se to znovu nezapne.
-        if (!AutostartWasDisabled() && (!IsAutostart() || !AutostartPointsHere())) { SetAutostart(true); autostart.Checked = true; }
+        if (!preview && !AutostartWasDisabled() && (!IsAutostart() || !AutostartPointsHere())) { SetAutostart(true); autostart.Checked = true; }
 
         // Druhé spuštění Fotoalba (ikona na ploše) jen otevře okno této instance.
         _showWait = ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => _ui.Post(__ => ShowWindow(), null), null, -1, false);
@@ -78,6 +79,7 @@ internal sealed class TrayContext : ApplicationContext
             _server = await ServerHost.StartAsync(new ServerOptions
             {
                 HostKind = "pc",
+                TvServer = true,
                 RecycleBinFactory = _ => new WindowsRecycleBin(),
                 PickFolder = PickFolderAsync,
                 Secrets = new DpapiSecretStore(),

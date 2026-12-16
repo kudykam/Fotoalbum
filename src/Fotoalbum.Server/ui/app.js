@@ -75,7 +75,7 @@ const snap = p => ({ c: S.saved, s: p.source || "manual", t: p.source === "ai" ?
 async function boot() {
   try {
     const r = await api("GET", "/api/state");
-    S.state = r.state; S.host = r.host; S.canPick = r.canPickFolder; renderApp(r.app); applyTextSize();
+    S.state = r.state; S.host = r.host; S.canPick = r.canPickFolder; renderApp(r.app); applyTextSize(); applyInterface();
   } catch (e) {
     document.body.innerHTML = `<div class="setup"><div class="card"><h1>Fotokronika</h1><p>${esc(e.message)}</p></div></div>`;
     return;
@@ -83,11 +83,18 @@ async function boot() {
   await loadAi();
   if (!S.state.configured) return showSetup(true);
   $("setup").hidden = true; $("work").hidden = false;
+  resetYears();
   applyPanelWidths(); updateView();
   // fotky bývají na síťovém disku a strom se načítá i desítky sekund – ať je vidět, že se něco děje
   $("tree").innerHTML = `<li class="tree-loading"><span class="spin dark"></span>Načítám složky…</li>`;
   $("loading").hidden = false;
   try { await loadTree(); } catch (e) { $("loading").hidden = true; throw e; }
+  if (S.state.simpleUi) {
+    $("loading").hidden = true;
+    updatePending();
+    watchStatus();
+    return;
+  }
   const start = S.state.lastFolder ?? firstFolderWithPhotos(S.tree);
   if (start != null) await openFolder(start, true); else $("loading").hidden = true;
   updatePending();
@@ -98,8 +105,29 @@ function applyTextSize() {
   const z = ((S.state && S.state.textSize) || 100) / 100;
   document.documentElement.style.zoom = z === 1 ? "" : String(z);
 }
+function applyInterface() {
+  const simple = S.state.simpleUi;
+  document.body.classList.toggle("simple", simple);
+  $("workView").textContent = simple ? "Popisovat fotky" : "Pracovna";
+  $("readingView").textContent = simple ? "Prohlížet alba" : "Čtení";
+  $("ta").setAttribute("aria-label", "Popisek fotky");
+}
+function wirePreference(id, key) {
+  $(id).onchange = async ({ target }) => {
+    target.disabled = true;
+    try {
+      S.state = await api("POST", "/api/settings", { [key]: target.checked });
+      applyInterface();
+      toast("Uloženo.");
+    } catch (e) { target.checked = !target.checked; fail(e); }
+    finally { target.disabled = false; }
+  };
+}
 function textSizeSection() {
-  return `<h2>Velikost písma</h2>
+  return `<h2>Ovládání</h2>
+    <label class="toggle"><input type="checkbox" id="simpleUi" ${S.state.simpleUi ? "checked" : ""}> Jednoduché ovládání</label>
+    <p>Vybírejte fotky podle roku a obrázků. Vypnutím vrátíte původní strom složek.</p>
+    <h2>Velikost písma</h2>
     <p>Zvětší nebo zmenší písmo i tlačítka v celé aplikaci.</p>
     <div class="row" style="align-items:center"><button class="b small" id="tsMinus" aria-label="Menší písmo">A− Menší</button>
       <b id="tsVal" style="min-width:70px;text-align:center;font-size:20px">${(S.state && S.state.textSize) || 100} %</b>
@@ -107,6 +135,7 @@ function textSizeSection() {
       <button class="b small" id="tsReset">Výchozí velikost</button></div>`;
 }
 function wireTextSize() {
+  wirePreference("simpleUi", "simpleUi");
   const set = async v => {
     v = Math.max(80, Math.min(140, v));
     try { S.state = await api("POST", "/api/settings", { textSize: v }); applyTextSize(); $("tsVal").textContent = S.state.textSize + " %"; } catch (e) { fail(e); }
@@ -149,11 +178,33 @@ function showSetup(first) {
   $("saveRoot").onclick = async () => {
     try {
       S.state = await api("POST", "/api/settings", { photoRoot: $("rootIn").value, autoImport: $("autoImp").checked });
+      B.albums = B.index = null; locTried.clear();
       S.tree = null; S.folder = null; S.cur = null; S.photos = []; S.view = "work"; resetLibrary();
       el.hidden = true; await boot();
     } catch (e) { fail(e); }
   };
-  if (!first) $("back").onclick = () => { el.hidden = true; $("work").hidden = false; updateView(); };
+  if (!first) $("back").onclick = async () => {
+    el.hidden = true;
+    $("work").hidden = false;
+    const changed = st.simpleUi !== S.state.simpleUi;
+    if (changed) {
+      markedFolders.clear();
+      Y.picking = true;
+      if (S.state.simpleUi && S.view === "work" && S.cur) {
+        try { await commit(); } catch (error) { Y.picking = false; fail(error); }
+      }
+    }
+    updateView();
+    if (changed) {
+      if (S.state.simpleUi || S.view !== "work") watchStatus(); else stopStatus();
+      loadTree().catch(fail);
+    }
+    if (S.view !== "work") renderLibrary();
+    else if (!S.state.simpleUi && changed && !isDirty()) {
+      const path = S.folder ?? S.state.lastFolder ?? firstFolderWithPhotos(S.tree);
+      if (path != null) await openFolder(path, true);
+    } else renderButtons();
+  };
   if (!first) wireAiSection();
   if (!first) wireTextSize();
   if (!first && S.app && S.app.installed) {
@@ -215,7 +266,7 @@ let treeFlight = null, treeLast = 0, treeTimer = null;
 function loadTree(fresh = false) {
   if (treeFlight) return treeFlight;
   const id = ++treeRequest;
-  treeFlight = api("GET", "/api/tree" + (fresh ? "?fresh=1" : "")).then(tree => { treeLast = Date.now(); if (id === treeRequest) { S.tree = tree; renderTree(); } })
+  treeFlight = api("GET", "/api/tree" + (fresh ? "?fresh=true" : "")).then(tree => { treeLast = Date.now(); if (id === treeRequest) { S.tree = tree; renderTree(); } })
     .finally(() => { treeFlight = null; });
   return treeFlight;
 }
@@ -245,6 +296,13 @@ function renderTree() {
   const crumbs = $("crumbs");
   const scrollTop = el.scrollTop;
   el.replaceChildren(); crumbs.replaceChildren();
+  if (S.state?.simpleUi) {
+    crumbs.hidden = false;
+    const folder = findNode(S.tree,S.folder);
+    crumbs.textContent = [Y.selected == null ? "" : yearTitle(Y.selected), folder?.name].filter(Boolean).join("  ·  ");
+    renderYears();
+    return;
+  }
   if (!S.tree) return;
   // strom je ve Čtení stejný jako v Pracovně; klepnutí ve Čtení rovnou otevře čtení složky
   const browse = S.view !== "work";
@@ -369,7 +427,7 @@ function showFolderMenu(event, folder, anchor) {
   }));
   const note = document.createElement("small");
   note.textContent = "Více složek vyberete pomocí Ctrl+klik.";
-  menu.append(note);
+  if (!S.state.simpleUi) menu.append(note);
   menu.hidden = false;
   const rect = anchor.getBoundingClientRect();
   const x = event.clientX || rect.left, y = event.clientY || rect.bottom;
@@ -445,7 +503,7 @@ async function changeFolderCompletion(path, undoBatch = null) {
 /* ---------- složka a fotky ---------- */
 let folderLoad;
 let folderMetadataLoading = false;
-async function openFolder(path, initial) {
+async function openFolder(path, initial, scope = null) {
   if (S.busy) return;
   if (!initial) { if (!(await guardLeave())) return; await commit(); closeMenu(); }
   if (S.cur) api("POST", "/api/photo/leave", { folder: S.folder, path: S.cur.path }).catch(() => {});
@@ -462,7 +520,7 @@ async function openFolder(path, initial) {
   try {
     const r = await api("GET", url + "&quick=true", undefined, false, controller.signal);
     if (controller.signal.aborted) return;
-    S.photos = r.photos; stripKey = "";
+    S.photos = scope ? scope(r.photos) : r.photos; stripKey = "";
     S.cur = (r.lastPhoto && S.photos.find(p => p.path === r.lastPhoto)) || null;
     S.saved = cur() ? S.cur.caption : "";
     renderAll(true);
@@ -471,14 +529,14 @@ async function openFolder(path, initial) {
     if (initial && d && S.cur && d.path === S.cur.path && d.text !== S.saved) {
       $("ta").value = d.text; renderCaption(false); renderButtons();
       toast("Obnoven rozepsaný text, který se minule nestihl uložit.", null, 5000);
-    } else if (initial && S.cur) toast("Pokračujete tam, kde jste minule skončili.", null, 3000);
+    } else if (initial && S.cur && (!S.state.simpleUi || r.lastPhoto === S.cur.path)) toast("Pokračujete tam, kde jste minule skončili.", null, 3000);
     $("loading").hidden = true;
     if (!S.photos.length) { folderMetadataLoading = false; loadTree().catch(() => {}); return; }
     const detailed = await api("GET", url, undefined, false, controller.signal);
     if (controller.signal.aborted || S.folder !== path) return;
     const photosByPath = new Map(S.photos.map(photo => [photo.path, photo]));
     const before = S.cur, previousCaption = S.saved, dirty = isDirty();
-    S.photos = detailed.photos.map(photo => {
+    S.photos = (scope ? scope(detailed.photos) : detailed.photos).map(photo => {
       const existing = photosByPath.get(photo.path);
       if (!existing || (existing === before && dirty) || existing.writePending) return existing || photo;
       return Object.assign(existing, photo);
@@ -486,10 +544,16 @@ async function openFolder(path, initial) {
     if (dirty && !S.photos.includes(before)) S.photos.unshift(before);
     S.saved = cur()?.caption || "";
     folderMetadataLoading = false;
+    if (S.state.simpleUi && S.cur && r.lastPhoto !== S.cur.path && !Y.picking)
+      api("POST", "/api/photo/position", {folder:path, path:S.cur.path}).catch(fail);
     renderAll(before !== S.cur || (!dirty && previousCaption !== S.saved));
     loadTree().catch(() => {});
   } catch (error) {
-    if (!controller.signal.aborted) fail(error);
+    if (!controller.signal.aborted) {
+      folderMetadataLoading = false;
+      fail(error);
+      if (S.state.simpleUi && !S.cur) { Y.picking = true; updateView(); }
+    }
   } finally {
     if (folderLoad === controller) $("loading").hidden = true;
   }
@@ -762,7 +826,7 @@ function renderStage(newPhoto) {
   if (!p) {
     img.hidden = true; $("meta").innerHTML = "";
     const e = document.createElement("div"); e.className = "empty";
-    e.textContent = "V této složce nejsou žádné fotky. Vyberte jinou složku vlevo.";
+    e.textContent = S.state.simpleUi ? "V této složce nejsou fotky. Použijte Vybrat složku." : "V této složce nejsou žádné fotky. Vyberte jinou složku vlevo.";
     st.append(e);
     return;
   }
@@ -869,6 +933,11 @@ function infoText(p, nocap) {
   if (R.pending) return "Přepisuji řeč na text, objeví se v poli.";
   const saving = S.saving > 0 ? " Předchozí popisek se ukládá na pozadí." : "";
   if (!p) return "";
+  if (S.state?.simpleUi) {
+    if (p.status === "del") return "Fotka je označená ke smazání. Označení můžete vrátit.";
+    if (nocap) return (S.ai?.hasKey && navigator.onLine ? "Stiskněte Diktovat nebo napište popisek." : "Napište popisek do pole pod fotkou.") + saving;
+    return "Pokud je popisek hotový, stiskněte Schválit." + saving;
+  }
   if (nocap) return "Fotka zatím nemá popisek. Nadiktujte ho nebo napište. Tlačítko Další ji označí jako „bez popisku“." + saving;
   if (corrDone()) return "Popisek je po korektuře. Můžete ho upravit, nebo jít na další fotku." + saving;
   return "Text můžete psát i opravovat přímo v poli. Korekturu (AI) lze udělat teď, nebo později po návratu na fotku." + saving;
@@ -989,7 +1058,7 @@ async function recStart(receive = null) {
   R.receive = receive;
   R.mode = !receive && p.source === "ai" && !isDirty() && S.saved.trim() ? "fix" : "append";
   if (R.mode === "fix") S.fixText = "";
-  R.target = p; R.on = true; autoLocate(); R.buf = []; R.len = 0; R.voicedSec = 0; R.levels = []; R.started = R.lastVoice = performance.now();
+  R.target = p; R.on = true; R.buf = []; R.len = 0; R.voicedSec = 0; R.levels = []; R.started = R.lastVoice = performance.now();
   R.ctx = new AudioContext();
   const src = R.ctx.createMediaStreamSource(R.stream);
   R.proc = R.ctx.createScriptProcessor(4096, 1, 1);
@@ -1098,7 +1167,7 @@ function renderPlaceTag(p) {
   t.innerHTML = ICON_PIN;
   t.title = known ? "Poloha zjištěna, místo je zapsané v názvu fotky" : "AI zjišťuje, kde byla fotka pořízena";
 }
-const autoLocateOn = () => { try { return localStorage.getItem("autoLocate") !== "0"; } catch { return true; } };
+const autoLocateOn = () => !!S.state?.autoLocate;
 const locTried = new Set();
 /** Zapíše vybrané místo do názvu fotky a do paměti míst. */
 async function applyPlace(p, place, lcost) {
@@ -1128,7 +1197,7 @@ function offerPlaces(p, places, lcost) {
  *  jistou polohu (85 % a víc) rovnou vloží do názvu, nejistou nabídne k výběru, až uživatel nenahrává a nic jiného neřeší. */
 async function locatePhoto(auto = false) {
   const p = S.cur; if (!p) return;
-  if (!auto && (S.busy || S.locating || R.on)) return;
+  if (S.locAuto === p.path || S.locating || (!auto && (S.busy || R.on))) return;
   if (!auto) { S.locating = true; renderButtons(); } else S.locAuto = p.path;
   renderPlaceTag(p);
   let places = [], lcost = 0;
@@ -1143,7 +1212,7 @@ async function locatePhoto(auto = false) {
   if (auto && places.length === 1 && places[0].percent >= 85) { await applyPlace(p, places[0].place, lcost); return; }
   if (!auto && S.cur !== p) return;
   if (auto) { // nejistá poloha: počkat, až uživatel nenahrává a žádné okno není otevřené; po odchodu z fotky se zahodí
-    for (let i = 0; i < 600 && S.cur === p; i++) {
+    for (let i = 0; i < 600 && S.cur === p && S.view === "work" && !picking() && $("setup").hidden; i++) {
       if (!R.on && !R.pending && !$("modalHost").innerHTML && !S.aiWorking) { offerPlaces(p, places, lcost); return; }
       await new Promise(r => setTimeout(r, 1000));
     }
@@ -1154,8 +1223,8 @@ async function locatePhoto(auto = false) {
 /** Automatické zjištění polohy: jakmile fotka dostane první text (psaní, diktování, úprava), pošle se požadavek na pozadí. */
 function autoLocate() {
   const p = S.cur;
-  if (!p || !autoLocateOn() || locTried.has(p.path) || p.status === "del" || p.status === "skip") return;
-  if (!R.on && !$("ta").value.trim() && !p.caption) return;
+  if (!p || !autoLocateOn() || locTried.has(p.path) || p.status === "del") return;
+  if (!S.ai?.hasKey || !navigator.onLine || p.placeKnown || S.locating || !$("ta").value.trim()) return;
   locTried.add(p.path);
   locatePhoto(true);
 }
@@ -1287,7 +1356,7 @@ async function wireAiSection() {
     try { await saveAi({ key: k }); toast("Klíč je uložený."); openSettings(); } catch (e) { fail(e); }
   };
   if ($("aiKeyDel")) $("aiKeyDel").onclick = async () => { try { await saveAi({ key: "" }); toast("Klíč je odebraný."); openSettings(); } catch (e) { fail(e); } };
-  $("aiAutoLoc").onchange = e => { try { localStorage.setItem("autoLocate", e.target.checked ? "1" : "0"); } catch { } };
+  wirePreference("aiAutoLoc", "autoLocate");
   $("aiSave").onclick = async () => {
     const len = document.querySelector("[name=aiLen]:checked");
     try {
@@ -1319,6 +1388,7 @@ async function wireAiSection() {
 /* ---------- zavření programu ---------- */
 async function requestClose() {
   try {
+    stopTv();
     if (!(await guardLeave())) return;
     if (S.view !== "work" && !confirmIntroLeave()) return;
     await commit();
@@ -1348,6 +1418,7 @@ async function quit(moveToBin) {
 }
 /** Skryté nastavení pro správce (Ctrl+Alt+S nebo menu ikony u hodin). */
 async function openSettings() {
+  stopTv();
   if (S.view !== "work" && !confirmIntroLeave()) return;
   if (R.on && R.receive) await recStop();
   stopAutoplay();
@@ -1371,10 +1442,13 @@ const DECK_LOOK = {
   yes: { i: "trash", c: "red" }, del: { i: "trash", c: "red" }, bin: { i: "trash", c: "red" }, rot: { i: "redo", c: "blue" }, next: { i: "next", c: "blue" },
 };
 function deckState() {
+  const tour = typeof tourDeck === "function" ? tourDeck() : null; // průvodce (2.18) má na Stream Decku vlastní tlačítka
+  if (tour) return JSON.stringify(tour);
   const on = id => !$(id).disabled;
   const opts = [...$("modalHost").querySelectorAll("[data-a]")].slice(0, 6);
-  const blocked = (!!$("modalHost").innerHTML && !opts.length) || $("work").hidden || !$("setup").hidden;
-  const st = { open: true, view: opts.length ? "dialog" : blocked ? "other" : S.view === "work" ? "work" : "read" };
+  const blocked = picking() || (!!$("modalHost").innerHTML && !opts.length) || $("work").hidden || !$("setup").hidden;
+  const choosing = picking() && !$("modalHost").innerHTML && !$("work").hidden && $("setup").hidden;
+  const st = { open: true, view: opts.length ? "dialog" : choosing ? "pick" : blocked ? "other" : S.view === "work" ? "work" : "read" };
   if (st.view === "dialog") {
     // okno s volbami: volby se objeví na tlačítkách Stream Decku (v pořadí zleva doprava, shora dolů)
     st.opts = opts.map(b => {
@@ -1385,6 +1459,8 @@ function deckState() {
         i: closeBtn ? "close" : look.i || (b.classList.contains("danger") ? "trash" : b.classList.contains("solid") ? "ok" : "close"),
         c: closeBtn ? "grey" : look.c || (b.classList.contains("danger") ? "red" : b.classList.contains("solid") ? "green" : "grey") };
     });
+  } else if (st.view === "pick") {
+    Object.assign(st, pickState()); // výběr roku / alba: šipky, Otevřít, Zpět
   } else if (st.view === "work") {
     Object.assign(st, { prev: on("prev"), next: on("next"), undo: on("undo"), skip: on("skip"), ok: on("ok"),
       okLast: !!S.cur && !neighbour(1), nocap: noCaption(), ai: deckAi(), busy: !!(S.busy || S.aiWorking), locate: on("locate"), locating: !!S.locating });
@@ -1419,9 +1495,11 @@ function dictateAsk() {
     });
 }
 function command(name) {
+  if (typeof tourCommand === "function" && tourCommand(name)) return; // běží průvodce (2.18)
   const dlg = [...$("modalHost").querySelectorAll("[data-a]")];
   if (COMMANDS[name] && dlg.length) { dlg[dlgIndex(dlg.length, Object.keys(COMMANDS).indexOf(name))]?.click(); return; } // okno s volbami: tlačítko = volba
-  if (!COMMANDS[name] || $("modalHost").innerHTML || $("work").hidden || !$("setup").hidden) return;
+  if (COMMANDS[name] && picking() && !$("modalHost").innerHTML && !$("work").hidden && $("setup").hidden) { closeMenu(); $("folderMenu").hidden = true; pickCommand(name); return; }
+  if (picking() || !COMMANDS[name] || $("modalHost").innerHTML || $("work").hidden || !$("setup").hidden) return;
   closeMenu(); $("folderMenu").hidden = true;
   // fotka bez popisku: tlačítko Další na Stream Decku označí fotku „bez popisku“ a přejde dál (nenahrazuje se jiné tlačítko, jen Další)
   if (name === "next" && S.view === "work" && noCaption() && !$("skip").disabled) { skipPhoto(); return; }
@@ -1444,7 +1522,7 @@ window.fotoalbum = {
   requestClose,
   showSettings: openSettings,
   // volá Windows aplikace po zkopírování fotek z karty – strom složek se obnoví
-  refreshFolders: () => { if (S.state && S.state.configured && !$("work").hidden) loadTree(true).then(() => { if (S.view !== "work") loadAlbums(); }).then(() => toast("Z karty přibyly nové fotky – najdete je ve stromu složek.")).catch(() => {}); },
+  refreshFolders: () => { if (S.state && S.state.configured && !$("work").hidden) loadTree(true).then(() => { if (S.view !== "work") loadAlbums(); }).then(() => toast("Z karty přibyly nové fotky.")).catch(() => {}); },
 };
 
 /* ---------- události ---------- */
@@ -1490,6 +1568,7 @@ $("ta").addEventListener("input", () => {
   renderCaption(false); renderButtons();
 });
 document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && $("tvCancel")) { $("tvCancel").click(); return; }
   if (e.defaultPrevented || $("modalHost").innerHTML) return;
   if (e.key === "Escape") {
     if (document.fullscreenElement) {
@@ -1501,13 +1580,16 @@ document.addEventListener("keydown", e => {
     closeMenu();
     // Esc zavře nastavení a vrátí do Pracovny
     if (!$("setup").hidden && S.state && S.state.configured && $("back")) $("back").click();
+    else if (picking() && Y.year !== null) yearBack();
+    else if (S.state?.simpleUi && S.view === "work" && !Y.picking && !R.on) backToYears().catch(fail);
     // Esc ve čtení (mimo celou obrazovku) = zpět na alba
     else if (S.view !== "work" && typeof B !== "undefined" && B.reader && !B.intro && !document.fullscreenElement) $("readerBack")?.click();
     return;
   }
   // Ctrl+Alt+S – na české klávesnici je Ctrl+Alt = AltGr a e.key je „đ“, proto podle fyzické klávesy
   if (e.ctrlKey && e.altKey && e.code === "KeyS") { e.preventDefault(); openSettings(); return; }
-  if ($("work").hidden) return;
+  if (picking() && !$("work").hidden && $("setup").hidden && pickKey(e)) return;
+  if ($("work").hidden || picking()) return;
   if (S.view !== "work") { readerKey(e); return; }
   if (e.key === "F2") { e.preventDefault(); if (!$("mic").disabled && S.ai && S.ai.hasKey) toggleDictation(); return; }
   if (e.key === "PageUp") { e.preventDefault(); step(-1); return; }

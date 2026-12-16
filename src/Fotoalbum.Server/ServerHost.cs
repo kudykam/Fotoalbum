@@ -24,6 +24,8 @@ public sealed class ServerOptions
     public string HostKind { get; set; } = "web";
     /// <summary>Aktualizace (jen Windows aplikace).</summary>
     public IAppUpdates? Updates { get; set; }
+    /// <summary>Spustit DLNA server pro televizi (jen desktopová aplikace; vypíná ho i nastavení TvServer).</summary>
+    public bool TvServer { get; set; }
 }
 
 /// <summary>Běžící server: webové rozhraní + API nad <see cref="FotoalbumService"/>.</summary>
@@ -55,10 +57,12 @@ public sealed class RunningServer : IAsyncDisposable
 
     /// <summary>Zastaví procházení knihovny na pozadí.</summary>
     internal CancellationTokenSource Background { get; } = new();
+    internal DlnaServer? Dlna { get; set; }
 
     public async ValueTask DisposeAsync()
     {
         Background.Cancel();
+        if (Dlna is not null) await Dlna.DisposeAsync();
         await App.StopAsync();
         await App.DisposeAsync();
         Service.Dispose();
@@ -107,6 +111,7 @@ public static class ServerHost
         builder.WebHost.UseUrls(options.Url);
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
+        builder.Services.AddSingleton<Television>();
         var app = builder.Build();
         var running = new RunningServer(app, service, token, options);
 
@@ -159,6 +164,19 @@ public static class ServerHost
 
         MapApi(app, running, options);
         await app.StartAsync();
+        if (options.TvServer && running.Service.Settings.TvServer)
+        {
+            try
+            {
+                var svc = running.Service;
+                running.Dlna = new DlnaServer(
+                    () => { try { return new TvInput(svc.Db.GetPhotosUnder(""), svc.Db.GetFolderKinds()); } catch (InvalidOperationException) { return new TvInput([], []); } },
+                    p => svc.Library.Resolve(p), (full, size, ct) => svc.Thumbs.GetAsync(full, size, ct), paths.DataDir);
+                await running.Dlna.StartAsync();
+            }
+            catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or InvalidOperationException)
+            { running.Dlna = null; } // televize je navíc – program musí běžet i bez ní
+        }
         // pomalé procházení knihovny pro vyhledávání (začne chvíli po startu, mezi složkami pauza)
         _ = Task.Run(() => running.Service.RunIndexerAsync(options.IndexStartDelay, TimeSpan.FromSeconds(1), running.Background.Token));
         return running;
@@ -168,6 +186,9 @@ public static class ServerHost
     {
         var s = running.Service;
         var api = app.MapGroup("/api");
+        api.MapPost("/tv/find", (Television tv, CancellationToken ct) => tv.Find(ct));
+        api.MapPost("/tv/slide", (Television tv, SlideRequest r) => tv.Show(r.Id, r.Jpeg));
+        api.MapPost("/tv/session", (Television tv, TvRequest r) => tv.Update(r.Id, r.Stop));
 
         api.MapGet("/state", () => Results.Json(new
         {
@@ -190,7 +211,7 @@ public static class ServerHost
 
         api.MapPost("/settings", (SettingsRequest r) =>
         {
-            s.Configure(r.PhotoRoot, r.ExifToolPath, r.AutoImport, r.TextSize);
+            s.Configure(r.PhotoRoot, r.ExifToolPath, r.AutoImport, r.TextSize, r.SimpleUi, r.AutoLocate);
             return Results.Json(s.GetState());
         });
 
@@ -293,7 +314,7 @@ public static class ServerHost
         });
         api.MapPost("/ai/locate", async (LocateRequest r, CancellationToken ct) =>
         {
-            if (r.Auto && s.HasPlace(r.Path ?? "")) return Results.Json(new { places = Array.Empty<object>(), cost = 0.0, skipped = true }); // automatika: místo už známe
+            if (r.Auto && (!s.Settings.AutoLocate || s.HasPlace(r.Path ?? ""))) return Results.Json(new { places = Array.Empty<object>(), cost = 0.0, skipped = true }); // automatika: místo už známe
             var full = s.Library.Resolve(r.Path ?? "");
             var thumb = await s.Thumbs.GetAsync(full, 1024, ct); // do AI jde jen zmenšený náhled, ne originál
             var (places, cost) = await s.Ai.LocateAsync(await File.ReadAllBytesAsync(thumb, ct), s.ContextFor(r.Path!), s.KnownPlacesFor(r.Path!), ct);
@@ -327,6 +348,8 @@ public static class ServerHost
 }
 
 public sealed record PanelWidthRequest(string Panel, int? Width);
+public sealed record TvRequest(Guid Id, bool Stop);
+public sealed record SlideRequest(Guid Id, byte[] Jpeg);
 public sealed record ReadingLayoutRequest(string Layout);
 public sealed record AlbumIntroRequest(string Path, string? Intro);
 public sealed record SearchRequest(string Query);
@@ -340,7 +363,7 @@ public sealed record ResetRequest(List<string>? Paths);
 public sealed record CostRequest(string Path, double Usd);
 public sealed record PlaceRequest(string Path, string? Place);
 public sealed record FixRequest(string Path, string? Caption, string? Instruction);
-public sealed record SettingsRequest(string? PhotoRoot, string? ExifToolPath, bool? AutoImport, int? TextSize);
+public sealed record SettingsRequest(string? PhotoRoot, string? ExifToolPath, bool? AutoImport, int? TextSize, bool? SimpleUi, bool? AutoLocate);
 public sealed record FolderKindRequest(string Path, string? Kind, List<string>? Paths = null);
 public sealed record FolderCompletionRequest(string Path, string? UndoBatch);
 public sealed record CaptionRequest(string Path, string? Caption, bool IsDraft, string? Source = null, string? Title = null, string? Raw = null);
