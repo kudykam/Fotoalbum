@@ -17,6 +17,7 @@ const DRAFT_KEY = "fotoalbum-rozepsano";
 
 /* ---------- API ---------- */
 async function api(method, url, body, keepalive, signal) {
+  if (window.Fotokronika) return tabletRequest(method, url, body, signal);
   const res = await fetch(url, {
     method, credentials: "same-origin", keepalive: !!keepalive, signal,
     headers: body ? { "Content-Type": "application/json", "X-Odeslano": String(Date.now()) } : { "X-Odeslano": String(Date.now()) },
@@ -81,6 +82,10 @@ async function boot() {
     return;
   }
   await loadAi();
+  if (S.host === "tablet") {
+    document.body.classList.add("tablet");
+    if (!S.state.configured) return modal("<h3>Nejdřív vyberte složku s fotografiemi na PC.</h3>", () => {});
+  }
   if (!S.state.configured) return showSetup(true);
   $("setup").hidden = true; $("work").hidden = false;
   resetYears();
@@ -162,6 +167,7 @@ function showSetup(first) {
         : "Chybí program ExifTool, bez něj se popisky nezapíší do fotek (ukládají se jen v aplikaci). Umístěte <b>exiftool.exe</b> do složky <b>exiftool</b> vedle aplikace."}</div>
     </div>
     ${first ? "" : `<div class="sec">${textSizeSection()}</div>`}
+    ${!first && S.host === "pc" ? tabletSection() : ""}
     <div class="sec"><h2>Kopírování z karty</h2>
       <label class="toggle"><input type="checkbox" id="autoImp" ${st.autoImport ? "checked" : ""}> <span>Po připojení karty z fotoaparátu automaticky zkopírovat nové fotky a videa do složek „rok + roční období“ (např. „2026 léto“).</span></label>
     </div>
@@ -169,6 +175,7 @@ function showSetup(first) {
     ${first ? "" : `<div class="sec">${updatesSection()}</div>`}
     ${first ? "" : `<div class="sec"><h2>Data aplikace</h2><p style="font-size:16px">Databáze a náhledy jsou v profilu uživatele. Záloha databáze se ukládá do složky <b>Fotokronika – databáze (nemazat)</b> ve složce s fotkami.</p></div>`}
   </div>`;
+  if ($("pairTablet")) wireTablet();
   if (!first) $("autoImp").onchange = async e => {
     try { S.state = await api("POST", "/api/settings", { autoImport: e.target.checked }); toast("Uloženo."); } catch (err) { fail(err); }
   };
@@ -655,7 +662,13 @@ async function go(p) {
   if (!(await guardLeave())) return;
   // uložení běží na pozadí, přechod na další fotku nečeká (2.16.6)
   const from = S.cur, dirty = isDirty(), text = $("ta").value, before = dirty ? snap(from) : null;
-  if (dirty) {
+  if (dirty && S.host === "tablet") {
+    // Při výpadku Wi-Fi zůstat na fotce s rozepsaným textem.
+    S.busy = true; $("ta").readOnly = true; renderButtons();
+    try { await commit(); }
+    catch (e) { fail(e); return; }
+    finally { S.busy = false; $("ta").readOnly = false; renderButtons(); }
+  } else if (dirty) {
     draftClear();
     record({ t: "caption", path: from.path, before, after: { c: text, s: "manual" } });
     S.saving++; renderButtons();
@@ -760,6 +773,10 @@ function renderStrip(newPhoto) {
 }
 /* ---------- výběr více fotek a hromadné mazání vytvořených údajů ---------- */
 function thumbClick(e, ph, v) {
+  if (S.host === "tablet" && S.sel.size) {
+    if (S.sel.has(ph.path)) S.sel.delete(ph.path); else S.sel.add(ph.path);
+    S.anchor = ph.path; renderStrip(false); return;
+  }
   if (e.shiftKey) { // rozsah od kotvy (poslední kliknuté / aktuální fotky)
     const a = v.findIndex(x => x.path === (S.anchor || S.cur?.path)), b = v.indexOf(ph);
     if (a > -1 && b > -1) { S.sel = new Set(v.slice(Math.min(a, b), Math.max(a, b) + 1).map(x => x.path)); renderStrip(false); return; }
@@ -880,6 +897,8 @@ function renderCaption(newPhoto) {
   $("cap").classList.toggle("rec", R.on);
   if (R.on) { m.className = "mode rec"; m.textContent = "● " + (R.mode === "fix" ? "Diktujete úpravu " : "Diktujete ") + fmtTime(performance.now() - R.started); }
   ta.placeholder = p && p.status === "skip" ? "Fotka je označená „bez popisku“. Když začnete psát, značka zmizí." : "Napište, co je na fotce.";
+  if (S.host === "tablet" && p?.status !== "skip" && (tabletSpeech || S.ai?.hasKey))
+    ta.placeholder = "Klepněte na Diktovat a řekněte, co je na fotce.";
   const s = $("save");
   const ok = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg>';
   if (!p) s.textContent = "";
@@ -935,7 +954,7 @@ function infoText(p, nocap) {
   if (!p) return "";
   if (S.state?.simpleUi) {
     if (p.status === "del") return "Fotka je označená ke smazání. Označení můžete vrátit.";
-    if (nocap) return (S.ai?.hasKey && navigator.onLine ? "Stiskněte Diktovat nebo napište popisek." : "Napište popisek do pole pod fotkou.") + saving;
+    if (nocap) return (tabletSpeech || S.ai?.hasKey && navigator.onLine ? "Stiskněte Diktovat nebo napište popisek." : "Napište popisek do pole pod fotkou.") + saving;
     return "Pokud je popisek hotový, stiskněte Schválit." + saving;
   }
   if (nocap) return "Fotka zatím nemá popisek. Nadiktujte ho nebo napište. Tlačítko Další ji označí jako „bez popisku“." + saving;
@@ -952,8 +971,9 @@ function renderButtons() {
   $("more").disabled = lock;
   $("clear").disabled = lock || p.status === "del" || !$("ta").value || R.on;
   // diktování a korektura (jen se zadaným klíčem AI)
-  $("aiRow").hidden = !(S.ai && S.ai.hasKey);
-  const fixMode = p && p.source === "ai" && !isDirty() && S.saved.trim();
+  $("aiRow").hidden = !S.ai?.hasKey && !tabletSpeech;
+  $("ai").hidden = $("locate").hidden = !S.ai?.hasKey;
+  const fixMode = S.ai?.hasKey && p && p.source === "ai" && !isDirty() && S.saved.trim();
   $("mic").classList.toggle("on", R.on);
   $("mic").disabled = (lock && !R.on) || p?.status === "del";
   $("micT").textContent = R.on ? "Zastavit " + fmtTime(performance.now() - R.started) : fixMode ? "Diktovat úpravu" : "Diktovat";
@@ -1047,6 +1067,7 @@ async function loadAi() { try { S.ai = await api("GET", "/api/ai"); } catch { S.
 async function recStart(receive = null) {
   const p = S.cur;
   if ((!p && !receive) || R.on || R.starting || R.pending || S.busy) return false;
+  if (useTabletSpeech()) return tabletStart(receive, p);
   R.starting = true;
   try { R.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }); }
   catch { toast("Mikrofon není dostupný. Je připojený a povolený?", null, 6000); return false; }
@@ -1247,6 +1268,7 @@ function appendDictation(text, mode) {
 }
 async function recStop() {
   if (!R.on) return;
+  if (R.native) { Fotokronika.stop(); return R.queue; }
   R.on = false; clearInterval(R.timer);
   flushSegment();
   try { R.proc.disconnect(); } catch { }
@@ -1418,6 +1440,7 @@ async function quit(moveToBin) {
 }
 /** Skryté nastavení pro správce (Ctrl+Alt+S nebo menu ikony u hodin). */
 async function openSettings() {
+  if (S.host === "tablet") return tabletSettings();
   stopTv();
   if (S.view !== "work" && !confirmIntroLeave()) return;
   if (R.on && R.receive) await recStop();
@@ -1433,7 +1456,7 @@ const COMMANDS = { prev: "prev", mic: "mic", next: "next", undo: "undo", skip: "
 /** Stav tlačítek pro doplněk Stream Decku (živá tlačítka): co je zašedlé, nahrávání s časem. Posílá se jen změna. */
 let deckLast = "";
 /** Korektura na Stream Decku: u fotky s textem převezme tlačítko „Bez popisku“ (to u textu stejně nedává smysl). */
-const deckAiOn = () => !$("aiRow").hidden && !!S.cur && !noCaption();
+const deckAiOn = () => !$("aiRow").hidden && !$("ai").hidden && !!S.cur && !noCaption();
 function deckAi() { return deckAiOn() ? { t: $("aiT").textContent, on: !$("ai").disabled, done: corrDone() } : null; }
 /** Ikona a barva volby v okně na Stream Decku: zelená = potvrdit/dobře, modrá = upravit, oranžová = přepsat, červená = smazat, šedá = ponechat/zavřít. */
 const DECK_LOOK = {

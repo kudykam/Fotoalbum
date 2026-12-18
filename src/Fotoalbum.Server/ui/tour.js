@@ -342,6 +342,7 @@ $("tourBtn").onclick = () => startTour(false).catch(fail);
 
 // První spuštění: počkat, až je program načtený a nic jiného se neděje.
 (function tourFirstRun() {
+  if (window.Fotokronika) return;
   let seen = false;
   try { seen = !!localStorage.getItem(TOUR_KEY); } catch { }
   if (seen) return;

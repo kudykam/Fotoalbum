@@ -58,10 +58,12 @@ public sealed class RunningServer : IAsyncDisposable
     /// <summary>Zastaví procházení knihovny na pozadí.</summary>
     internal CancellationTokenSource Background { get; } = new();
     internal DlnaServer? Dlna { get; set; }
+    internal TabletHost? Tablet { get; set; }
 
     public async ValueTask DisposeAsync()
     {
         Background.Cancel();
+        if (Tablet != null) await Tablet.DisposeAsync();
         if (Dlna is not null) await Dlna.DisposeAsync();
         await App.StopAsync();
         await App.DisposeAsync();
@@ -163,7 +165,14 @@ public static class ServerHost
         });
 
         MapApi(app, running, options);
+        if (options.HostKind == "pc")
+        {
+            var tablet = running.Tablet = new TabletHost(running, paths.DataDir, ui);
+            app.MapPost("/api/tablet/pair", () => tablet.Pair());
+            app.MapPost("/api/tablet/stop", () => tablet.Stop(true));
+        }
         await app.StartAsync();
+        if (running.Tablet != null) await running.Tablet.Restore();
         if (options.TvServer && running.Service.Settings.TvServer)
         {
             try
@@ -182,7 +191,7 @@ public static class ServerHost
         return running;
     }
 
-    private static void MapApi(WebApplication app, RunningServer running, ServerOptions options)
+    internal static void MapApi(WebApplication app, RunningServer running, ServerOptions options)
     {
         var s = running.Service;
         var api = app.MapGroup("/api");
@@ -192,7 +201,8 @@ public static class ServerHost
 
         api.MapGet("/state", () => Results.Json(new
         {
-            state = s.GetState(), host = options.HostKind, canPickFolder = options.PickFolder is not null,
+            state = options.HostKind == "tablet" ? s.GetState() with { SimpleUi = true, TextSize = 100, Root = null, AutoImport = false } : s.GetState(),
+            host = options.HostKind, canPickFolder = options.PickFolder is not null,
             app = options.Updates?.Info ?? new AppUpdateInfo(AppVersion(), s.Settings.UpdateChannel, false, "unavailable", null, null, null),
         }));
 
@@ -278,7 +288,7 @@ public static class ServerHost
         api.MapGet("/trash", () => Results.Json(s.MarkedForDelete()));
 
         // ---------- AI: diktování a korektura (specifikace 3) ----------
-        api.MapGet("/ai", () => Results.Json(s.AiStatus()));
+        api.MapGet("/ai", () => Results.Json(options.HostKind == "tablet" ? s.AiStatus() with { KeyHint = null, Glossary = null } : s.AiStatus()));
         api.MapPost("/ai/settings", (AiSettingsRequest r) =>
         {
             s.ConfigureAi(r.Key, r.TextModel, r.AudioModel, r.Glossary, r.CaptionLength);

@@ -29,7 +29,7 @@ function updateView() {
     if (view === S.view) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   }
-  $("searchMic").disabled = !(R.on && R.receive) && (!S.ai?.hasKey || !navigator.onLine || R.pending > 0);
+  $("searchMic").disabled = !(R.on && R.receive) && ((!useTabletSpeech() && (!S.ai?.hasKey || !navigator.onLine)) || R.pending > 0);
   $("searchMic").title = $("searchMic").disabled ? "Diktování vyžaduje připojení a nastavený klíč AI" : "Diktovat hledání";
   renderTree();
 }
@@ -492,7 +492,7 @@ function renderReader() {
   const photo = photos.find(item => item.path === photoPath);
   const image = photo || photos[0] || album.photos[0];
   const overlay = S.state.readingLayout === "overlay";
-  const fullScreen = document.fullscreenElement === reader;
+  const fullScreen = document.fullscreenElement === reader || reader.classList.contains("expanded");
   const photoMode = !!photo || fullScreen;
   reader.classList.toggle("reader-photo-mode", photoMode);
   const caption = (photo ? photo.caption : album.intro)?.trim();
@@ -527,7 +527,7 @@ function renderReader() {
     <button class="b" id="readerNext" ${photos.length && photo !== photos.at(-1) ? "" : "disabled"}>Další →</button></div>`;
   fitReaderPhoto(reader);
   $("tvButton").onclick = () => tv.active ? stopTv() : chooseTv();
-  if ($("exitScreen")) $("exitScreen").onclick = () => document.exitFullscreen().catch(fail);
+  if ($("exitScreen")) $("exitScreen").onclick = () => $("fullScreen").click();
   if (tv.active) sendSlide(reader, image, photo && !B.captionVisible ? "" : caption, photo ? fmtDate(photo.date) : albumTitle(album));
   if (focused) $(focused)?.focus({ preventScroll: true });
   $("readerBack").onclick = closeReader;
@@ -550,7 +550,10 @@ function renderReader() {
     else B.autoplay = setInterval(() => readerStep(1, true), 5000);
     renderReader();
   };
-  $("fullScreen").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : reader.requestFullscreen()).catch(fail);
+  $("fullScreen").onclick = () => {
+    if (S.host === "tablet") { reader.classList.toggle("expanded"); renderReader(); return; }
+    (document.fullscreenElement ? document.exitFullscreen() : reader.requestFullscreen()).catch(fail);
+  };
   if ($("toggleCaption")) $("toggleCaption").onclick = () => { B.captionVisible = !B.captionVisible; renderReader(); };
   if ($("editIntro")) $("editIntro").onclick = () => editAlbumIntro(album);
   $("readerPrev").onclick = () => readerStep(-1);
@@ -579,10 +582,11 @@ function editAlbumIntro(album) {
   $("library").innerHTML = `<div class="intro-editor"><h1>Úvod alba ${esc(albumTitle(album))}</h1>
     <textarea id="introText" maxlength="12000" aria-label="Úvod alba">${esc(album.intro)}</textarea>
     <div class="row">
-      ${S.ai?.hasKey ? '<button class="b small" id="introMic">🎤 Diktovat</button><button class="b small" id="introAi">Korektura</button>' : ""}
+      ${S.ai?.hasKey || tabletSpeech ? '<button class="b small" id="introMic">🎤 Diktovat</button>' : ""}
+      ${S.ai?.hasKey ? '<button class="b small" id="introAi">Korektura</button>' : ""}
       <button class="b small solid" id="introSave">Uložit úvod</button><button class="b small" id="introBack">Zpět</button>
     </div></div>`;
-  $("introText").focus();
+  if (S.host !== "tablet") $("introText").focus();
   $("introBack").onclick = confirmIntroLeave;
   const runIntro = async work => {
     if (B.intro.busy || R.starting || R.on || R.pending) return;
@@ -629,7 +633,7 @@ $("searchQuery").addEventListener("keydown", event => {
 $("searchClear").onclick = async () => {
   if (R.on && R.receive) await recStop();
   clearSearch();
-  updateView(); renderLibrary(); $("searchQuery").focus();
+  updateView(); renderLibrary(); if (S.host !== "tablet") $("searchQuery").focus();
 };
 $("searchMic").onclick = () => dictateSearch().catch(fail);
 window.addEventListener("online", updateView);

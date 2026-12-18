@@ -538,12 +538,22 @@ Samostatná klikací ukázka `streamdeck/navrh.html` slouží k posouzení vzhle
 - Dlaždice roku ukáže místní náhledy, počet fotek a příklady alb. Po výběru roku jsou na jedné úrovni alba (např. Léto, dovolená). Pokud se album skládá z více složek, vpravo se nabídnou všechny složky s vlastními fotkami bez dalšího rozbalování, včetně fotek přímo v albu. Jediná složka se otevře rovnou. Ve Čtení lze také otevřít celé album.
 - Po výběru se otevře popisování nebo prohlížení. Při návratu zůstane zachovaný výběr. Popisek se před odchodem uloží. Náhledy i souhrny se vytvářejí bez AI.
 
+### 10.2 Fotokronika na 10″ tabletu (18. 12. 2026)
+
+- Android jako klient PC v domácí síti podle kap. 9. Společná alba, pozice, historie, popisování, korektura, hledání a čtení. Správa počítače, klíče, server, import z SD karty a vysypání označených fotek do koše zůstávají na PC.
+- Zachovat vzhled a názvy z PC, výběr podle roků, velké dotykové ovládání v obou orientacích. Hlavní akcí je diktování v češtině, ruční psaní je doplňkové. Nabídnout přepis v zařízení podle dostupnosti a stávající přepis přes PC.
+- Z čtení snadno spustit promítání přes PC na TV, listovat, přehrávat automaticky a zastavit. Volitelně připojit Stream Deck Mini dle 2.16 přímo k tabletu přes USB.
+- Cílový tablet je Chuwi HiPad s Androidem 8, 10,1″, 1920 × 1200, 3 GB RAM. Prohlížení na tabletu používá zmenšené snímky z PC. U starého WebView nabídnout aktualizaci.
+- Tablet má internet. Výchozí české diktování využívá přednostně službu Google v Androidu pro popisky, úvody i hledání. Offline přepis není potřeba. Při nedostupnosti Google lze využít systémovou službu nebo přepis přes PC. Zachovat ruční volbu přepisu přes PC a samostatnou korekturu AI.
+
+- Na úvodní obrazovce před párováním umožnit zkoušku českého diktování bez uložení do alba. Předem upozornit na případné odeslání hlasu systémovou službou.
+
 ## 11. Otevřené otázky
 
 1. Ukázkové fotky (2–3) s vepsaným textem pro test čtení a odstranění – dodá uživatel soukromě, ne do repozitáře.
 2. Výběr konkrétní služby pro přepis řeči a pro inpainting (po testu na ukázkách).
 3. Synology Drive u dědy: typ úlohy (synchronizace / zálohování) a zapnuté verzování na NAS.
-4. Model Android tabletu (velikost displeje, verze Androidu) – kvůli rozložení rozhraní a mikrofonu.
+4. Na Chuwi HiPad ověřit české diktování, verzi WebView, USB OTG a napájení Stream Deck Mini.
 5. Ukládá dědův fotoaparát GPS? Ověřit `exiftool -gps:all` na několika fotkách (2.16.2).
 
 **Vyřešeno:** tablet = Android; PC připojené kabelem (Wake-on-LAN); TV má Screen Mirroring i AllShare.
