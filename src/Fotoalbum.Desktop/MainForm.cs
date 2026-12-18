@@ -18,6 +18,9 @@ internal sealed class MainForm : Form
     private bool _loaded;
     private bool _settingsPending;
 
+    /// <summary>Stav tlačítek pro Stream Deck (JSON), který posílá rozhraní přes chrome.webview.postMessage.</summary>
+    public event Action<string>? DeckState;
+
     public MainForm(RunningServer server)
     {
         _server = server;
@@ -51,6 +54,13 @@ internal sealed class MainForm : Form
             };
             // „Celá obrazovka“ ve čtení: roztáhnout celé okno přes obrazovku (bez rámečku a hlavního panelu)
             core.ContainsFullScreenElementChanged += (_, _) => SetFullScreen(core.ContainsFullScreenElement);
+            core.WebMessageReceived += (_, a) =>
+            {
+                if (!a.Source.StartsWith(_server.BaseUrl, StringComparison.OrdinalIgnoreCase)) return;
+                string? msg = null;
+                try { msg = a.TryGetWebMessageAsString(); } catch (ArgumentException) { }
+                if (msg is { Length: < 2000 } && msg.StartsWith('{')) DeckState?.Invoke(msg);
+            };
             core.NavigationStarting += (_, a) =>
             {
                 if (!a.Uri.StartsWith(_server.BaseUrl, StringComparison.OrdinalIgnoreCase)) a.Cancel = true;
@@ -112,6 +122,13 @@ internal sealed class MainForm : Form
     {
         if (!_loaded || _web.CoreWebView2 is null) { _settingsPending = true; return; }
         _ = _web.CoreWebView2.ExecuteScriptAsync("window.fotoalbum && window.fotoalbum.showSettings && window.fotoalbum.showSettings()");
+    }
+
+    /// <summary>Příkaz ze Stream Decku (F13–F18) – rozhraní ho provede jako stisk tlačítka na obrazovce.</summary>
+    public void SendCommand(string command)
+    {
+        if (!_loaded || _web.CoreWebView2 is null || !GlobalKeys.Commands.Contains(command)) return;
+        _ = _web.CoreWebView2.ExecuteScriptAsync($"window.fotoalbum && window.fotoalbum.command && window.fotoalbum.command('{command}')");
     }
 
     /// <summary>Po zkopírování fotek z karty obnoví strom složek, pokud je okno otevřené.</summary>

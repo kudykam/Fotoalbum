@@ -38,7 +38,17 @@ public sealed class AppSettings
     /// <summary>Délka popisku: kratky / stredni / delsi.</summary>
     public string CaptionLength { get; set; } = "stredni";
 
-    /// <summary>Velikost písma a ovládání v procentech (90–130, výchozí 100).</summary>
+    // První zkouška ukládala i nevybranou výchozí hodnotu false.
+    // Nové preference mají vlastní klíče, aby se uplatnila změna výchozího chování.
+    [System.Text.Json.Serialization.JsonPropertyName("YearPicker")]
+    public bool SimpleUi { get; set; } = File.Exists(Path.Combine(AppContext.BaseDirectory, "preview.flag"));
+    [System.Text.Json.Serialization.JsonPropertyName("AutoLocateOnCaption")]
+    public bool AutoLocate { get; set; } = true;
+
+    /// <summary>Fotoalbum se v domácí síti ohlásí televizi (DLNA, spec. 2.3.2). Vypnutí: false.</summary>
+    public bool TvServer { get; set; } = true;
+
+    /// <summary>Velikost písma a ovládání v procentech.</summary>
     public int TextSize { get; set; } = 100;
 
     /// <summary>Kolik zatím stála AI (USD, podle OpenRouteru).</summary>

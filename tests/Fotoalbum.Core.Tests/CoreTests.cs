@@ -181,6 +181,48 @@ public class CatalogDbTests
 
 public class FotoalbumServiceTests
 {
+    [Fact]
+    public void Nastaveni_rozhrani_a_poloha_preziji_restart()
+    {
+        using var temp = new TempDir();
+        var paths = new AppPaths(temp.Sub("data"));
+        using (var service = new FotoalbumService(paths))
+        {
+            Assert.False(service.GetState().SimpleUi);
+            Assert.True(service.GetState().AutoLocate);
+            service.Configure(null, null, simpleUi: true, autoLocate: false);
+        }
+        using var restarted = new FotoalbumService(paths);
+        Assert.True(restarted.GetState().SimpleUi);
+        Assert.False(restarted.GetState().AutoLocate);
+        restarted.Configure(null, null, simpleUi: false);
+        Assert.False(restarted.GetState().SimpleUi);
+        Assert.False(restarted.GetState().AutoLocate);
+    }
+
+    [Fact]
+    public void Roky_pocitaji_vlastni_fotky_vcetne_nedatovanych_bez_smazanych()
+    {
+        using var temp = new TempDir();
+        using var service = new FotoalbumService(new AppPaths(temp.Sub("data")));
+        var root = temp.Sub("Fotky");
+        foreach (var name in new[] { "a", "b", "c", "d", "e", "Vylet/f" })
+            TestImages.Create(Path.Combine(root, "Leto", name + ".jpg"));
+        service.Configure(root, null, simpleUi: true);
+        service.Db.ApplyImport("Leto/a.jpg", "", "2015-05-01", 1, 1);
+        service.Db.ApplyImport("Leto/b.jpg", "", "2015-06-02", 1, 1);
+        service.Db.ApplyImport("Leto/c.jpg", "", "2016-07-03", 1, 1);
+        service.Db.SetFlags("Leto/c.jpg", rotation: 90);
+        service.Db.SetFlags("Leto/d.jpg", markedDelete: true);
+        var album = Assert.Single(service.GetTree().Children);
+        Assert.Equal(5, album.Total);
+        var years = album.Years!.ToDictionary(g => g.Year);
+        Assert.Equal(2, years["2015"].Count);
+        Assert.Equal(new FolderYearDto("2016", 1, "Leto/c.jpg", 90), years["2016"]);
+        Assert.Equal("Leto/e.jpg", years[""].Cover);
+        Assert.Equal("Leto/Vylet/f.jpg", Assert.Single(album.Children).Years!.Single().Cover);
+    }
+
     private static (TempDir T, FotoalbumService S) Setup()
     {
         var t = new TempDir();
@@ -318,14 +360,50 @@ public class FotoalbumServiceTests
             s.SetFolderKind("Afrika", FolderKind.Vacation);
             var albums = s.GetReadingAlbums();
             var a = Assert.Single(albums);
-            Assert.Equal(("Afrika", 3), (a.Path, a.Count));
+            Assert.Equal(("Afrika", 0), (a.Path, a.Count));
+            Assert.Null(a.Cover);
             // dlaždice se skládá jen z databáze – fotky se při tom nečtou
             Assert.DoesNotContain(s.Db.GetPhotos(["Afrika/IMG_1.jpg", "Afrika/IMG_2.jpg"]).Values, r => r.Imported);
+
+            var quick = s.GetReadingAlbum("Afrika", default, quick: true);
+            Assert.Equal(3, quick.Photos.Count);
+            Assert.All(quick.Photos, photo => Assert.Empty(photo.Caption));
 
             var album = s.GetReadingAlbum("Afrika", default);
             Assert.Equal(["Afrika/IMG_2.jpg", "Afrika/IMG_1.jpg", "Afrika/Kena/K1.jpg"], album.Photos.Select(p => p.Path));
             Assert.Equal("Popisek z jiného programu", album.Photos[0].Caption);
             Assert.Equal("1998-07-14", s.GetReadingAlbums().Single().From?[..10]);
+        }
+    }
+
+    [Fact]
+    public void Chybejici_dovolena_nevytvori_dlazdici_ze_stareho_zaznamu()
+    {
+        var (t, s) = Setup();
+        using (t) using (s)
+        {
+            s.SetFolderKind("temp", FolderKind.Vacation);
+            Assert.Empty(s.GetReadingAlbums());
+            Assert.Equal(FolderKind.Vacation, s.KindOf("temp"));
+        }
+    }
+
+    [Fact]
+    public void Hotovou_slozku_lze_vratit_po_obnoveni_stromu()
+    {
+        var (t, s) = Setup();
+        using (t) using (s)
+        {
+            var marked = s.CompleteFolder("Afrika", null);
+            Assert.Equal(["Afrika/IMG_1.jpg"], marked.Paths);
+            var folder = s.GetTree().Children.Single(child => child.Path == "Afrika");
+            Assert.True(folder.Complete);
+            Assert.Equal(marked.Batch, folder.CompletionBatch);
+            var undone = s.CompleteFolder("Afrika", folder.CompletionBatch);
+            Assert.Equal(marked.Paths, undone.Paths);
+            Assert.Equal(PhotoStatus.None, s.Db.GetPhoto("Afrika/IMG_1.jpg")!.Status);
+            Assert.Equal(PhotoStatus.Done, s.Db.GetPhoto("Afrika/IMG_2.jpg")!.Status);
+            Assert.Null(s.GetTree().Children.Single(child => child.Path == "Afrika").CompletionBatch);
         }
     }
 

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="cs">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fotokronika · Návrh Stream Deck Mini</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5ef;color:#192f29;font:18px/1.45 'Segoe UI',sans-serif}
+main{width:min(1100px,94%);margin:3vh auto}
+header,nav,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #c6d3cb;padding:0 0 18px}
+header b{font-size:23px;letter-spacing:-.6px}
+small{font-size:16px;color:#496059}
+h1{font-size:clamp(28px,4vw,44px);line-height:1.15;letter-spacing:-1.3px;margin:26px 0 20px}
+button{color:inherit;font:inherit;font-weight:650;border:1px solid #abbeb3;background:white;border-radius:12px;cursor:pointer;padding:11px 18px}
+button:focus-visible{outline:4px solid #f1972c;outline-offset:3px}
+button:enabled:hover{box-shadow:0 0 0 3px #8fb8aa}
+button[aria-pressed=true]{background:#205842;color:white;border-color:#205842}
+section{display:grid;grid-template-columns:1.55fr 1fr;gap:5%;align-items:center;margin:32px 0}
+#deck{container-type:inline-size;background:linear-gradient(145deg,#333839,#141718);border-radius:7% / 10%;padding:5%;display:grid;grid-template-columns:repeat(3,1fr);gap:3.5cqw;gap:clamp(10px,1.7vw,22px);box-shadow:inset 0 2px 2px #ffffff42,0 6px 0 #070909,0 20px 28px -12px #112c2659}
+.key{aspect-ratio:1;width:100%;padding:0;display:grid;place-items:center;align-content:center;gap:1cqw;font-size:5cqw;line-height:1.06;font-weight:700;letter-spacing:-.03em;white-space:pre-line;border-radius:16%;border:.8cqw solid #080b0c;box-shadow:0 1px 2px #ffffff45,inset 0 1px 2px #fff4;color:white;background:#235999}
+.key:enabled:active{transform:translateY(3px);filter:brightness(.86)}
+.key svg{width:12cqw;height:12cqw;display:block}
+.key:disabled{cursor:default}
+.key.idle{background:#1b2022;color:#1b2022}
+.key.off{background:#333a3e;color:#aab5bc}
+.key.go{background:#126847}
+.key.stop{background:#b72531}
+.key.more{background:#f1f3ea;color:#19352e}
+.key.wait{background:#ffcf64;color:#372700}
+.key.done{background:#cbe4d9;color:#244a3b}
+.key.long{font-size:4.25cqw}
+.key.long svg{width:10cqw;height:10cqw}
+.key span{font-variant-numeric:tabular-nums}
+aside{min-width:0}
+#step{color:#315e51;font-size:17px;font-weight:700}
+h2{font-size:30px;line-height:1.17;margin:10px 0}
+#help{font-size:21px;min-height:4.4em;margin:12px 0 18px}
+#note{padding:14px 0;border-top:1px solid #bdcfc5;color:#3d564e}
+footer{border-top:1px solid #bdcfc5;padding:20px 0}
+.row{gap:16px 26px;margin-bottom:12px}
+i{display:inline-block;width:17px;height:17px;border-radius:5px;vertical-align:-2px;margin-right:8px}
+@media(max-width:760px){section{grid-template-columns:1fr;gap:28px;margin:20px 0}#deck{width:min(100%,520px);margin:auto}#help{min-height:0}nav{gap:6px}nav button{font-size:16px;padding:10px}h2{font-size:24px}}
+</style>
+<main>
+<header><b>Fotokronika</b><small>Stream Deck Mini · Interaktivní návrh</small></header>
+<h1>Vyzkoušejte si šest tlačítek</h1>
+<nav aria-label="Situace">
+<button data-start="empty">Popisovat fotky</button>
+<button data-start="text">Upravit popisek</button>
+<button data-start="album">Prohlížet album</button>
+<button data-start="tv">Promítat na TV</button>
+</nav>
+<section>
+<div id="deck" role="group" aria-label="Stream Deck Mini"></div>
+<aside aria-live="polite">
+<div id="step"></div><h2 id="title"></h2><p id="help"></p>
+<div id="note"></div>
+<button id="reset">Začít znovu</button>
+</aside>
+</section>
+<footer>
+<div class="row"><span><i style="background:#235999"></i>Listování</span><span><i style="background:#126847"></i>Spustit</span><span><i style="background:#b72531"></i>Zastavit</span><span><i style="background:#ffcf64"></i>Počkat</span><span><i style="background:#333a3e"></i>Nedostupné</span></div>
+<small>Jde o simulaci. Mikrofon, fotky, televize i placené služby AI zůstávají vypnuté. Na skutečném zařízení budou tlačítka menší.</small>
+</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const icons={
+ prev:'<path d="M37 9 20 26l17 17M21 26h26"/>',
+ next:'<path d="m23 9 17 17-17 17M39 26H7"/>',
+ skip:'<path d="m14 10 16 16-16 16M40 10v32"/>',
+ mic:'<rect x="20" y="4" width="12" height="27" rx="6"/><path d="M11 23a15 15 0 0 0 30 0M26 39v9M18 48h16"/>',
+ stop:'<rect x="10" y="10" width="32" height="32" rx="4" fill="currentColor"/>',
+ play:'<path d="M13 7 44 26 13 45Z" fill="currentColor"/>',
+ pause:'<path stroke-width="10" d="M17 10v32M35 10v32"/>',
+ wait:'<path d="M11 6h30M11 46h30M16 7v9l20 20v9M36 7v9L16 36v9"/>',
+ edit:'<path d="m7 45 3-12L37 6l9 9-27 27-12 3ZM31 12l9 9"/>',
+ ok:'<path d="m6 27 13 13L46 12"/>',
+ back:'<path d="M20 8 6 22l14 14M8 22h23q15 0 15 14v7"/>',
+ tv:'<rect x="4" y="8" width="44" height="30" rx="4"/><path d="M26 38v7M16 45h20"/>',
+ full:'<path d="M7 20V7h13M32 7h13v13M45 32v13H32M20 45H7V32"/>',
+ shrink:'<path d="M6 19h13V6M33 6v13h13M46 33H33v13M19 46V33H6"/>',
+ grid:'<path d="M6 6h15v15H6zM31 6h15v15H31zM6 31h15v15H6zM31 31h15v15H31z"/>',
+ retry:'<path d="M9 19a18 18 0 1 1 0 15M8 7v13h13"/>'
+};
+let mode,entry,index,photos,playing,casting,full,timer,start;
+function reset(s){
+ entry=s;index=1;photos=["done",s==="text"?"text":"empty","empty","done","empty"];
+ playing=full=false;casting=s==="tv";show(s==="tv"?"album":s);
+}
+function show(s){
+ clearInterval(timer);mode=s;
+ const keys=Array(6).fill(null);
+ function key(slot,icon,label,style,action){keys[slot]={icon,label,style,action}}
+ const go=s=>()=>show(s);
+ const read=s==="album";
+ const change=d=>()=>{index+=d;show(read?"album":photos[index])};
+ let title,help,note;
+ if(["empty","text","done","album"].includes(s)){
+   key(0,"prev","Zpátky",index?"nav":"off",index?change(-1):null);
+   const last=index===photos.length-1,skip=s==="empty";
+   key(2,skip?"skip":"next",skip?(last?"Bez\npopisku":"Další bez\npopisku"):"Další",last&&!skip?"off":"nav",
+     last?(skip?go("end"):null):change(1));
+ }
+ if(["empty","text","done"].includes(s)){
+   const empty=s==="empty";
+   key(1,"mic",empty?"Diktovat":"Upravit","go",go(empty?"record":"choose"));
+   if(!empty)key(4,s==="done"?"ok":"edit",s==="done"?"Hotovo":"Korektura",s==="done"?"done":"more",s==="done"?null:go("correct"));
+   title=empty?"Fotka bez popisku":s==="done"?"Popisek je hotový":"Fotka má popisek";
+   help=empty?"Stiskněte zelený mikrofon a začněte mluvit. Pokud fotku nechcete popisovat, stiskněte vpravo Další bez popisku.":"Tlačítkem Další popisek uložíte a přejdete na další fotku. Zeleným mikrofonem ho můžete upravit.";
+   note=empty?"Přeskočení je jen vpravo nahoře. Na spodní řadě teď není co dělat.":s==="done"?"Fajfka potvrzuje dokončení. Další stisk už nespustí placenou opravu.":"Korektura je dobrovolná. Spustí se jen po stisku spodního prostředního tlačítka.";
+ }else if(s==="choose"){
+   title="Jak změnit popisek?";help="Zvolte Doplnit, nebo začněte nový diktát. Ponechat vás vrátí bez změny.";
+   note="Při opakovaném stisku mikrofonu zůstává původní text zachovaný.";
+   key(0,"back","Ponechat","more",go(photos[index]));key(1,"mic","Doplnit","go",go("record"));key(2,"retry","Znovu","more",go("record"));
+ }else if(s==="record"){
+   title="Mluvte";help="Až domluvíte, stiskněte stejné tlačítko ještě jednou.";note="Červený čtverec znamená zastavit. Šipky zhasly, takže při diktování nepřejdete omylem na jinou fotku.";
+   key(1,"stop","Zastavit\n0:00","stop",go("wait"));start=Date.now();
+   timer=setInterval(()=>{let t=Math.floor((Date.now()-start)/1000);$("timer").textContent="Zastavit\n"+Math.floor(t/60)+":"+String(t%60).padStart(2,"0")},500);
+ }else if(s==="wait"||s==="correct"){
+   title=s==="wait"?"Přepisuji řeč":"Opravuji popisek";help="Chvilku počkejte. Až bude text připravený, tlačítka se znovu rozsvítí.";note="Žluté přesýpací hodiny jsou zpráva. Nemusíte nic mačkat.";
+   key(s==="wait"?1:4,"wait","Čekejte","wait");timer=setTimeout(()=>show(photos[index]=s==="wait"?"text":"done"),1900);
+ }else if(read){
+   title=casting?"Promítání na TV":full?"Celá obrazovka":"Prohlížení alba";
+   help=playing?"Fotky se samy střídají po pěti sekundách. Prostředním tlačítkem přehrávání pozastavíte.":"Šipkami listujete. Zeleným tlačítkem spustíte automatické přehrávání.";
+   note=casting?"Na televizi se mění stejná fotka. Červené tlačítko vpravo dole ukončí přenos a album zůstane otevřené.":"Spodní řada ovládá návrat k albům, velikost obrazu a televizi.";
+   key(1,playing?"pause":"play",playing?"Pauza":"Přehrát",playing?"more":"go",()=>{playing=!playing;show(s)});
+   key(3,"grid","Alba","more",()=>{playing=casting=full=false;show("library")});
+   key(4,full?"shrink":"full",full?"Zmenšit":"Zvětšit","more",()=>{full=!full;show(s)});
+   key(5,casting?"stop":"tv",casting?"Ukončit\nna TV":"Na TV",casting?"stop":"more",()=>{if(casting){casting=false;show(s)}else{playing=false;show("pick")}});
+   if(playing)timer=setTimeout(()=>{index=(index+1)%photos.length;show(s)},5000);
+ }else if(s==="pick"||s==="library"){
+   const pick=s==="pick";
+   title=pick?"Vyberte televizi":"Vyberte album";
+   help=pick?"Na počítači potvrďte svůj televizor.":"V počítači klepněte na obrázek alba.";
+   note="V ukázce můžete výběr nasimulovat tlačítkem níže.";
+   key(3,"back","Zpátky","more",go("album"));
+ }else{
+   title="Konec složky";help="Toto byla poslední fotka. Můžete se k ní vrátit.";note="Žádná fotka se nesmaže.";key(0,"back","Zpátky","more",go(photos[index]));
+ }
+ $("title").textContent=title;$("help").textContent=help;$("note").textContent=note;
+ if(s==="pick"||s==="library"){
+   const btn=document.createElement("button");btn.textContent=s==="pick"?"Vybrat Samsung TV":"Otevřít album";btn.onclick=()=>{casting=s==="pick";if(!casting)index=0;show("album")};$("note").append(document.createElement("br"),btn);
+ }
+ $("step").textContent=(read||s==="pick"||s==="library"?"Prohlížení":"Popisování")+" · Fotka "+(index+1)+" z "+photos.length+(playing?" · Přehrávám":"")+(full?" · Celá obrazovka":"");
+ document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.start===entry));
+ const pos=[...$("deck").children].indexOf(document.activeElement);
+ $("deck").replaceChildren(...keys.map(k=>{
+   const b=document.createElement("button");b.className="key "+(k?.style||"idle");b.disabled=!k?.action;
+   if(!k){b.setAttribute("aria-hidden","true");return b}
+   b.innerHTML='<svg aria-hidden="true" viewBox="0 0 52 52" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none">'+icons[k.icon]+'</svg><span></span>';
+   if(k.label.length>8)b.classList.add("long");b.lastChild.textContent=k.label;
+   if(s==="record")b.lastChild.id="timer";b.onclick=k.action;return b;
+ }));
+ if(pos>=0)$("deck").children[pos].focus({preventScroll:true});
+}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>reset(b.dataset.start));
+$("reset").onclick=()=>reset(entry);reset("empty");
+</script>
+</html>

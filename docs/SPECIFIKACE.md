@@ -66,13 +66,20 @@ TV: **Samsung UE46F5400** (rok 2013, platforma před Tizenem). **Ověřeno: TV m
 - Obě cesty vyžadují, aby tablet / PC a TV byly ve **stejné domácí Wi-Fi**. Nic se neposílá do cloudu.
 - **Ověřit na skutečné TV:** v menu Zdroj → „Screen Mirroring“ a v nastavení sítě „AllShare / Nastavení AllShare“ – podpora DLNA přehrávání. Jakmile bude k dispozici, otestovat prototypem.
 
-### 2.3.2 Fotoalbum jako DLNA server pro televizi (plánováno, zatím neimplementovat)
+### 2.3.2 Fotoalbum jako DLNA server pro televizi (zadáno 16. 12. 2026, implementace)
 Fotoalbum na PC se v domácí síti ohlásí jako **DLNA/UPnP mediální server**; TV (Samsung UE46F5400, AllShare) ho najde mezi zdroji a děda listuje **jen dálkovým ovladačem TV** – bez tabletu.
 
 - **Popisky:** prohlížeč fotek v TV popisky z EXIF nezobrazuje (nanejvýš název položky po stisku Info). Proto server posílá **hotové snímky 1920×1080 s vykresleným popiskem** – stejný vzhled jako čtecí varianta „fotka přes celou plochu“ (poloprůhledný obdélník dole, velké písmo, datum). Originály se nemění; snímky se tvoří na požádání a ukládají do mezipaměti (při změně popisku se obnoví).
 - **Struktura na TV:** „Fotoalbum (PC dědy)“ → alba podle složek (např. „2026 léto“, „Afrika 1998 · Keňa“) → fotky podle data pořízení; volitelně složka „Naposledy přidané“. Výběr, zda ukazovat všechny fotky, nebo jen s popiskem – **k rozhodnutí**.
 - **Videa** z karty (MP4) zpřístupnit beze změny; podporu MTS ověřit na TV.
 - **Technika:** SSDP (UDP 1900) + popis zařízení + ContentDirectory/ConnectionManager (SOAP), HTTP s hlavičkami DLNA (profil JPEG_LRG); běží ve stejném programu jako Fotoalbum (ikona u hodin). Fotky ze stejného vykreslování jako „Pustit na televizi“ (2.3.1) – oba způsoby mohou existovat vedle sebe.
+- **Upřesnění 16. 12. 2026 (na přání uživatele):** přehrávání má jít spustit **bez ovládání počítače** – PC jen běží, vše se ovládá na TV (AllShare / Smart Hub → Fotoalbum). Rozhodnuto takto:
+  - **Zapnuto výchozí** (nastavení `TvServer` v `settings.json`, hodnota `false` ho vypne). Server běží jen když běží program (ikona u hodin). Při prvním spuštění Windows jednou zobrazí dotaz Firewallu (potvrdí správce).
+  - **Začátek na TV stejný jako v programu – podle roků:** kořen = **„▶ Pokračovat: <album>“** (je-li co) a pak **roky** (nejnovější první, „Bez roku“ poslední) → **alba** (chronologicky) → **fotky** podle data. Rok fotky = datum pořízení, jinak rok v názvu složky; album = dovolená (obalová složka označená jako dovolená), jinak složka (stejná pravidla jako výběr roků, 2.17). Jména obsahují počet fotek. Ukazují se **všechny fotky** (kromě označených ke smazání), ty s popiskem mají popisek ve snímku.
+  - **Pokračovat tam, kde jsem skončil:** při zobrazení fotky na TV si program zapamatuje poslední zobrazenou fotku (soubor `tv-pozice.json` v datech programu, nezávisle na pozici v Pracovně). Složka „Pokračovat“ pak obsahuje fotky téhož alba **od této fotky dál** (po konci pokračuje od začátku alba), takže stačí ji otevřít a pustit prezentaci.
+  - **Snímek na TV:** 1920×1080, fotka celá na černém pozadí, nahoře datum, dole popisek (pruh, serifové písmo, nejvýš 6 řádků) – stejný vzhled jako při „Pustit na televizi“; vykresluje PC (SkiaSharp), snímky se drží krátce v paměti. Názvy fotek na TV jsou číslované („012 · 5. 7. 2019 …“), aby zůstalo pořadí.
+  - **Technika:** SSDP (UDP 1900, odpovědi na M-SEARCH + pravidelné NOTIFY), HTTP na vlastním portu (jen z domácí sítě), ContentDirectory (Browse, stránkování) a ConnectionManager. Katalog se obnovuje nejdéle po 45 s. TV nikdy nedostane cestu k souboru – jen neprůhledná čísla (hash cesty).
+  - **Ověřit na skutečné TV:** řazení názvů, spuštění prezentace a rychlost listování (Samsung UE46F5400).
 - **Bezpečnost:** jen domácí síť, jen čtení, žádné změny ani mazání; při prvním spuštění jednorázové povolení ve Firewallu Windows (potvrdí správce).
 - **Podmínka:** PC musí běžet (Fotoalbum je u hodin).
 - Ověřit až na skutečné TV (zobrazení, rychlost listování, prezentace).
@@ -213,7 +220,7 @@ Mají přednost před starším textem této specifikace, kde se liší.
 - Pracovna a Čtení se přepínají záložkami v záhlaví (samostatná Knihovna zrušena, viz 2.13). Aktivní záložka je výrazně označená a skupina je vizuálně oddělená od akčních tlačítek Zpět, Znovu a Více.
 - Cesta k vybrané složce se v Pracovně zobrazuje nad velkou fotkou a v úzkém okně se zalamuje. Přes fotku se zobrazuje její nadpis nebo název souboru a datum.
 - V pravém pruhu Pracovny se miniatury načítají podle právě viditelné části. Po přesunu posuvníku mají přednost nově zobrazené fotky. Při překreslení stavu se pruh neposouvá zpět k vybrané fotce. Při výběru jiné fotky nebo složky se vybraná fotka zobrazí.
-- Pravé tlačítko na složce v Pracovně nabídne **Označit složku jako hotovou**. Fotky přímo v této složce, které zatím nikdo neřešil, se označí **Bez popisku**. Existující popisky, rozpracované fotky, fotky označené ke smazání a podsložky se nemění. Akci lze vrátit z potvrzení po provedení.
+- Pravé tlačítko na složce v Pracovně i ve Čtení nabídne **Označit složku jako hotovou**. Fotky přímo v této složce, které zatím nikdo neřešil, se označí **Bez popisku**. Existující popisky, rozpracované fotky, fotky označené ke smazání a podsložky se nemění. Akci lze vrátit z potvrzení po provedení.
 - Zelená fajfka ve stromu označí složku, kde jsou všechny její vlastní fotky vyřízené (popsané nebo Bez popisku). Nová nevyřízená fotka nebo vrácení stavu fajfku odebere.
 
 ### 2.13 Čtení místo Knihovny (rozhodnuto 13. 11. 2026)
@@ -233,7 +240,7 @@ Mají přednost před starším textem (2.7, 2.11, 2.12, 2.13), kde se liší.
 - Dovolená se nastavuje **pravým tlačítkem na složce** („🌴 Označit jako dovolenou“ / „Zrušit označení dovolené“). Zaškrtávátko „Tato složka je z dovolené“ i filtr „Ukázat jen dovolené“ se ruší.
 - **Platí jen pro tu jednu složku** – podsložky druh nedědí (dřívější dědění se ruší).
 - Počet u složky = **vyřízené / všechny fotky přímo v této složce** (bez podsložek); složka bez vlastních fotek počet nemá.
-- Pod stromem: přepínač fotek **Vše / Nepopsané / Popsané** (jen Pracovna; „Bez popisku“ se počítá k popsaným, k nepopsaným patří prázdné a rozepsané) a **Řadit složky: název / nejnovější / nejstarší** (podle data nejstarší fotky; řadí strom i dlaždice ve Čtení; pamatuje se v počítači).
+- Pod stromem je filtr složek **Vše / Popsané / Nepopsané** (viz 2.15) a **Řadit složky: název / nejnovější / nejstarší** (podle data nejstarší fotky; řadí strom i dlaždice ve Čtení; pamatuje se v počítači).
 
 **Fotky složky:** složka ukazuje **jen své vlastní fotky**; fotky podsložky se zobrazí až po klepnutí na podsložku. **Označit složku jako hotovou** (pravé tlačítko) a zelená fajfka platí jen pro vlastní fotky složky.
 
@@ -246,11 +253,130 @@ Mají přednost před starším textem (2.7, 2.11, 2.12, 2.13), kde se liší.
 ### 2.15 Poznatky z testu 0.4.0-test.5 (15. 11. 2026)
 - **Označení dovolené:** při práci s fotkami z NASu přes místní síť se u složky se zhruba 500 fotkami palma a tučný název objeví až po 10–15 sekundách. Po uložení změny aktualizovat označení složky hned, bez čekání na načtení jejích fotek nebo celé knihovny.
 - **Vrácení dokončení složky:** nabídnout ve stejném kontextovém menu možnost **Vrátit označení složky jako hotové**, dostupnou i po zmizení krátkého potvrzení. Vrátit pouze příznaky **Bez popisku**, které přidalo hromadné dokončení, a respektovat mezitím provedené úpravy jednotlivých fotek. Stav fajfky přepočítat.
+- **Více dovolených najednou:** Ctrl+klik ve stromu vybere více složek. V kontextové nabídce jde jejich označení jako dovolené nastavit nebo zrušit hromadně. Výběr je ve stromu vidět.
+- **Otevírání velkých složek v Pracovně:** ukázat první dostupné fotky hned po zjištění seznamu souborů a načtené informace z katalogu. Nová metadata doplnit na pozadí. Během prvního čekání ukázat srozumitelný indikátor načítání, pozici stromu ponechat při jeho obnově.
 - **Přehled Čtení:** při čtyřech označených dovolených trvá zobrazení přehledu dlouho. Co nejdřív zobrazit názvy a dostupné údaje, titulní náhledy doplňovat průběžně. Nově označená dovolená se po uložení označení zobrazí hned při prvním přepnutí z Pracovny do Čtení, i když složka ještě není zpracovaná katalogem. Dlaždice má hned zobrazit alespoň název složky. Titulní náhled a ukládání fotek do mezipaměti mohou doběhnout na pozadí, bez nutnosti ručně obnovit přehled.
+- **Dlaždice dovolených:** chybějící složky skrýt. Z nabídky pravého tlačítka na dlaždici lze zrušit označení dovolené. Nedostupný obal nahradit výchozím náhledem.
 - **První fotka ve Čtení:** otevření první fotky k prohlížení má znatelnou prodlevu. Upřednostnit zobrazení vybrané fotky a ostatní snímky alba načítat postupně.
-- **Celá obrazovka ve Čtení:** fotka se zvětší na dostupnou plochu monitoru se zachováním poměru stran. Záhlaví, strom a panely nesmějí zabírat její plochu. Ovládání listování a popisku může být přes fotku. Esc vrátí původní rozložení.
-- **Filtr Vše / Popsané / Nepopsané:** v Pracovně volba **Popsané** ponechává ve stromu i složky bez odpovídajících fotek. Filtr má ovlivňovat fotky i strom. Složka odpovídá, pokud obsahuje alespoň jednu vlastní fotku daného stavu. Předky ponechat kvůli navigaci. Stavy se počítají podle pravidel v oddílu 2.14.
-- **Filtr ve Čtení:** přepínač při přechodu do Čtení zmizí (dosavadní specifikace ho omezovala na Pracovnu). Zobrazit ho také ve Čtení a použít vybraný filtr pro strom, přehled alb i zobrazené fotky.
+- **Zobrazení fotky ve Čtení:** v otevřeném albu se vždy ukáže celý snímek se zachováním poměru stran, včetně snímků na výšku a otočených fotek. Vedle fotky už není samostatná bílá stránka knihy. Případný popisek je v poloprůhledném rámečku dole přes fotku. U snímku bez popisku se rámeček nezobrazuje. Tento požadavek má přednost před volbou Kniha / Fotka přes celou plochu pro zobrazení jednotlivých snímků. Knižní vzhled zůstává dostupný pro úvod alba.
+- **Celá obrazovka ve Čtení:** fotka se zvětší na dostupnou plochu monitoru se zachováním poměru stran. Záhlaví, strom a panely nesmějí zabírat její plochu. Zobrazuje se pouze fotka a případný popisek na průsvitnějším podkladu. Listuje se šipkami vlevo/vpravo nebo kliknutím na levou/pravou polovinu snímku. Esc vrátí původní rozložení.
+- **Filtr složek Vše / Popsané / Nepopsané:** přepínač v Pracovně i ve Čtení ovlivňuje pouze strom. Složka je **Popsaná**, když má vlastní fotky a všechny jsou vyřízené: mají hotový popisek, ruční popisek nebo záměrný stav **Bez popisku**. Akce **Označit složku jako hotovou** započítá dosud nevyřízené prázdné fotky jako **Bez popisku**.
+- Složka je **Nepopsaná**, pokud alespoň jedna vlastní fotka zůstává prázdná bez označení nebo rozepsaná. Položky označené ke smazání se do stavu nepočítají. Nadřazené složky zůstávají ve stromu kvůli navigaci, pokud některý jejich potomek odpovídá. Přepínač nemění výběr fotek v otevřené složce ani přehled alb ve Čtení.
+
+### 2.16 Stream Deck Mini a místo pořízení z GPS (návrh 12. 12. 2026, upraveno po připomínkách)
+Týká se **jen Pracovny**. **Vzhled aplikace zůstává** (rozložení 2.10 / 2.14) – nová „dědova“ obrazovka, společné popisování s vnoučaty ani hra se nedělají. Fotky se do AI posílají jen po stisku „Zjistit polohu“ (2.16.4, 3.4).
+
+#### 2.16.1 Stream Deck Mini (6 tlačítek, 3 × 2)
+Názvy, ikony a barvy kláves jsou **stejné jako tlačítka v Pracovně** – děda se neučí nic nového.
+```
+┌─────────────┬─────────────┬─────────────┐
+│ ◀ PŘEDCHOZÍ │ 🎤 DIKTOVAT │  DALŠÍ ▶    │
+│             │ (červeně =  │             │
+│             │  nahrávám)  │             │
+├─────────────┼─────────────┼─────────────┤
+│ ↶ ZPĚT      │ ⊖ BEZ       │ ✓ SCHVÁLIT  │
+│             │  POPISKU    │  A DALŠÍ    │
+└─────────────┴─────────────┴─────────────┘
+```
+- **Diktovat:** 1. stisk = nahrávat, 2. stisk = konec nahrávání a **korektura se spustí sama** (děda nemusí mačkat Korekturu). Platí stejně pro tlačítko Diktovat na obrazovce.
+- **Schválit a další** = jako na obrazovce. Během nahrávání nejdřív ukončí nahrávání a udělá korekturu; uloží až další stisk.
+- **Zpět** = celé akce (2.7). **Bez popisku** = „Bez popisku – další fotka“.
+- **Stream Deck není podmínkou:** každé tlačítko Stream Decku odpovídá tlačítku, které v Pracovně už je; program jde dál plně ovládat myší a klávesnicí. Pro vyzkoušení bez fyzického zařízení stačí aplikace **Stream Deck Mobile** v telefonu spárovaná s programem Stream Deck v PC – posílá stejné klávesy F13–F18.
+- **Ve Čtení** (později, profil se přepne sám): ◀ / ▶ listování, ⏯ Přehrávat samo, ⛶ Celá obrazovka.
+
+**Technika – krok 1 (bez doplňku pro Stream Deck):**
+- Aplikace pro Windows zaregistruje **globální klávesy F13–F18** (`RegisterHotKey` v `MainForm`). Běžná klávesnice je nemá, takže nekolidují; Stream Deck je posílá akcí „Hotkey“.
+- Po stisku aplikace okno přenese dopředu a pošle příkaz rozhraní stejným mostem jako dnes (`ExecuteScriptAsync` → nová funkce `window.fotoalbum.command(název)`), která volá existující akce (předchozí/další fotka, diktování, schválení, bez popisku, zpět; ve Čtení jejich obdoby).
+- Funguje i při kurzoru v poli popisku a i když je aktivní jiné okno (dnešní šipky a „B“ při psaní nefungují).
+- V repozitáři hotový profil `streamdeck/Fotokronika.streamDeckProfile` a ikony (72×72, 144×144). Správce ho jednou naimportuje a nastaví automatické přepínání profilu podle `Fotoalbum.exe`.
+
+**Stav (12. 12. 2026):** krok 1 implementován – `GlobalKeys.cs` (F13 Předchozí, F14 Diktovat, F15 Další, F16 Zpět, F17 Bez popisku, F18 Schválit a další; ve Čtení F13/F15 listují), `window.fotoalbum.command`, automatická korektura po zastavení diktování (i tlačítkem na obrazovce), profil a ikony ve složce `streamdeck/` (návod `streamdeck/NAVOD.md`). Když je okno zavřené, první stisk ho jen otevře. Stream Deck (hlavně Mobile) někdy ztratí puštění tlačítka a klávesu pak posílá dokola; souvislý proud stejné klávesy se proto bere jako jeden stisk, další stisk platí až po pauze 0,4 s.
+
+**Načítání při startu:** fotky bývají na síťovém disku, takže strom složek i první složka se mohou načítat desítky sekund. Mezitím je v levém panelu „Načítám složky…“ a místo fotky točící se kolečko „Načítám fotky…“.
+
+**Technika – krok 2: doplněk pro Stream Deck s živými tlačítky** (implementováno 12. 12. 2026, `streamdeck/plugin/`, balíček `Fotokronika.streamDeckPlugin`, Node.js 24 bez knihoven):
+- šipka, která už dál nejde (začátek/konec složky), a nedostupná tlačítka (Zpět bez historie, vše při načítání) jsou **zašedlá**;
+- **Diktovat** při nahrávání **zčervená a ukazuje čas** („● 1:15 Zastavit“), stejným tlačítkem se zastaví; při čekání na přepis ukazuje „Přepisuji…“, Schválit při ukládání „Ukládám…“;
+- když Fotokronika neběží, stisk ji spustí;
+- spojení: pojmenovaná roura `Fotokronika-StreamDeck-<uživatel>` jen pro aktuálního uživatele; rozhraní posílá stav přes `chrome.webview.postMessage`, doplněk posílá příkazy (stejné jako F13–F18). Klávesy F13–F18 zůstávají jako záloha (profil „Fotokronika (klávesy)“).
+- Stisk ze Stream Decku během ukládání (síťový disk) se nezahodí, provede se po dokončení (nejvýš 8 s staré).
+
+**Pomalé operace:** server zapisuje požadavky delší než 3 s (nebo čekající ve frontě okna déle než 1,5 s) do `%LOCALAPPDATA%\Fotoalbum\pomale.log` – kvůli síťovému disku a pomalé AI. Při čekání na přepis diktátu se ukazuje, kolik sekund už trvá.
+
+#### 2.16.2 Místo pořízení z GPS (offline, bez AI)
+- Souřadnice čte přibalený ExifTool (`GPSLatitude`, `GPSLongitude`); dnes se GPS nečte, doplnit do čtení metadat.
+- Název místa se hledá **offline** v přibalené tabulce **GeoNames `cities1000`** (obce nad 1000 obyvatel, české názvy zemí, licence CC BY 4.0, cca 10 MB): nejbližší místo k souřadnicím, např. „Antalya, Turecko“. Výsledek se uloží do databáze. Nic se neodesílá, funguje bez internetu.
+- **Zobrazení:** hned po načtení fotky se název místa ukáže **v poli popisku pod fotkou** jako samostatný první řádek „📍 Antalya, Turecko“ (nad textem popisku). Datum se dál ukazuje vlevo nahoře přes fotku (2.12). Řádek s místem jde ručně opravit (GPS může ukázat sousední obec); oprava se pamatuje v databázi.
+- **Uložení do fotky:** název místa = **nadpis** (Windows „Název“: XMP `dc:title`, `XPTitle`, IPTC `ObjectName`), popisek = **popis** (XMP `dc:description`, IPTC `Caption-Abstract`, EXIF `ImageDescription`, `XPSubject`, `XPComment`, jako dosud 2.7). U fotek s GPS tím nadpis od AI (2.7, 3.4) odpadá; u fotek bez GPS zůstává nadpis od AI jako dosud.
+- **Korektura:** AI dostane název místa jako kontext a **z popisku odstraní zmínku o stejném místě**, pokud ji děda nadiktoval („Tady jsme v Antalyi na pláži…“ → „Večer na pláži…“) – místo je už v nadpisu. Jiná místa (výlet do sousedního města) v popisku zůstávají.
+- Jen u fotek s GPS (telefony ano, fotoaparáty jen některé modely); u ostatních se řádek s místem neukáže.
+
+#### 2.16.4 Zjistit polohu (AI, na vyžádání)
+Na přání uživatele (12. 12. 2026) má Pracovna tlačítko **Zjistit polohu** (vedle Korektury, jen se zadaným klíčem AI). Po stisku se **zmenšený náhled** fotky (1024 px, ne originál) pošle do AI spolu s názvem složky, datem a slovníčkem; AI odhadne místo („hrad Blarney, Cork, Irsko“). Výsledek se ukáže jako odhad a nabídne **Vložit na začátek popisku**; nic se neuloží samo. Když to nejde poznat, aplikace to řekne. Bez stisku tlačítka se fotky do AI neposílají.
+
+#### 2.16.5 Čekání na AI a „Další – bez popisku“
+Na přání uživatele (12. 12. 2026): (1) Když AI zrovna přepisuje diktát nebo upravuje text, popisek je **výrazně zašedlý přes celé pole** s velkým nápisem „počkejte“ (u přepisu s uplynulými sekundami) a nejde do něj psát. (2) Když fotka **nemá žádný popisek** (a nic se nediktuje ani nepřepisuje), hlavní tlačítko má **jinou barvu (modrá, čárkovaný okraj) a text „Další – bez popisku“**; kliknutím se fotka označí „bez popisku“ a přejde se dál (stejně jako tlačítko Bez popisku, jde to vrátit tlačítkem Zpět).
+
+Doplnění téhož dne: (3) Když v programu vyskočí **okno s volbami**, volby se objeví na tlačítkách Stream Decku (v pořadí zleva doprava, shora dolů, červeně nebezpečná volba, nepoužitá tlačítka zešedlá) a stisk tlačítka = klik na volbu. (4) **Stream Deck:** tlačítko Schválit je u fotky bez popisku modré s textem „Další bez popisku“. (5) **Korektura nesmí nic domýšlet:** délka popisku je jen horní hranice, album a datum se do popisku nepíšou, dokud je nikdo nezadiktoval, a nepíšou se věty o tom, co v diktátu chybí.
+
+Změna téhož dne (nahrazuje „korektura proběhne sama“ z 2.16.1): (6) **Diktovat jen přepisuje.** Slova se do pole vkládají co nejrychleji (úseky řeči se přepisují souběžně, dělí se už po krátké pauze). Nahrávání lze zastavit a spustit znovu pro doplnění textu; **korekturu AI dělá až tlačítko Korektura**. Na Stream Decku má Korekturu tlačítko „Bez popisku“, jakmile má fotka text (u prázdné fotky zůstává Bez popisku). (7) **Dvě volby v okně jsou na Stream Decku pod sebou** (prostřední sloupec).
+
+Upřesnění téhož dne: (8) „Další – bez popisku“ na Stream Decku **nahrazuje tlačítko Další** (modré, čárkované), ne Schválit; nepřibývá žádné další tlačítko. (9) **Diktovat na fotce, která už popisek má** (Stream Deck): okno „Fotka už má popisek“ s volbami **Přepsat** (začne se od prázdného pole) / **Upravit** (diktuje se změna nebo doplnění) / **Ponechat** (nic se nestane).
+
+Další upřesnění téhož dne: (10) Při **diktování** se text objevuje rovnou v poli (jako při psaní), pole nezašedne; zašedne a čeká se jen při **korektuře AI**. (11) Když text jen nadiktuji nebo napíšu a dám Další, program se **neptá na korekturu**; udělat ji lze po návratu na fotku. (Ptá se jen na nepoužitý nadiktovaný pokyn k úpravě.) (12) Tlačítko **Korektura** na Stream Decku je jiný odstín zelené a ukazuje, zda korektura už proběhla („Korektura hotová“, světlé s čárkovaným okrajem). Korektura se **nedělá znovu nad textem, který se od ní nezměnil** (tlačítko je neaktivní); po úpravě textu je zase k dispozici. (13) Je-li u fotky nadpis s místem, AI ho **neopakuje v popisku** a nadpis ponechá (AI dostává existující nadpis v kontextu).
+
+#### 2.16.6 Ukládání na pozadí, rychlé diktování, značka „popisek už je“
+Na přání uživatele (12. 12. 2026): (1) **Ukládání popisku při přechodu na další fotku běží na pozadí** – program ani Stream Deck se kvůli němu nezamknou ani nezašednou. Při chybě uložení se text zachová jako rozepsaný a ukáže se hlášení. (2) Příčina čekání diktování: načítání stromu složek na síťovém disku trvá desítky sekund a ucpávalo frontu spojení. Strom se proto načítá **nejvýš jednou naráz a nejvýš jednou za minutu**, ne po každé akci. (2b) **Přehled složek:** server drží poslední přečtený přehled v paměti a vrací ho hned (stavy popisků bere vždy čerstvé z databáze); na pozadí ho obnovuje nejdříve po 15 s. Podsložky se na disku čtou souběžně (až 8 naráz). Přehled se ukládá i na místní disk (`strom-cache.json`), takže se po spuštění ukáže okamžitě. Při otevření složky se velikost a čas souborů berou z jednoho výpisu složky, ne po jednom souboru. Po zkopírování fotek z karty se čte znovu naplno. (3) Diktát se odesílá po kratších úsecích (po ~1 s řeči a pauze 0,35 s, nejpozději po 5 s), aby se text objevoval co nejdřív. (4) Značka u fotky, která má ručně zadaný popisek, je **velká ikona tužky** (v pásu miniatur i na velké fotce, s textem „Popisek už je“) místo malého znaku ✍.
+
+Další změna (12. 12. 2026): **levé a pravé spodní tlačítko Stream Decku (Zpět, Schválit) je zatím prázdné a nereaguje** (do příští funkce). Uloží se při přechodu tlačítkem Další. V oknech s volbami se tlačítka používají jako dosud.
+
+#### 2.16.7 Patička jen informuje, Zjistit polohu na Stream Decku, paměť míst
+Na přání uživatele (12. 12. 2026): (1) Tři tlačítka pod textovým polem (Předchozí, Další, Bez popisku) se z programu **odstraňují** (zůstávají jen skrytě pro Stream Deck a klávesy). **Patička pod textem je jen informační**: co se děje (načítám, nahrávám, AI upravuje, hledám místo, ukládám na pozadí) a co je možné udělat. (2) **Pravé spodní tlačítko Stream Decku = Zjistit polohu** (nahradilo Schválit; levé spodní zůstává prázdné). (3) **Zjistit polohu bere v potaz okolí:** název složky (album) a **místa už určená u okolních fotek** téže složky (nejbližší podle data) a sourozeneckých složek, protože fotka je pravděpodobně ze stejného města nebo státu. Slouží jen k upřesnění, AI je nemá slepě přebírat. (4) Potvrzená místa se ukládají do databáze (`photo_places`, schéma verze 4); AI dostane vždy jen krátký přehled (nejvýš 6 různých míst) relevantní k dané fotce, ne celou historii.
+
+#### 2.16.8 Stavový řádek, statistika útraty, poloha do názvu
+Na přání uživatele (12. 12. 2026): (1) **Stavový řádek** je přes celou šířku **prostředního dílu** (pod rámečkem s textem a tlačítky; ne přes celé okno): vlevo informace, co se děje a co lze dělat, vpravo **výsledek poslední akce** s časem (např. „14:32 Korektura hotová“; přepis řeči, korektura, úprava, poloha, uložení). (2) V nastavení programu (AI) je **statistika útraty**: za co se utrácelo (přepis řeči, korektura, hlasová úprava, zjistit polohu, hledání) s počtem a součtem a po měsících. Ukládá se do databáze (`ai_usage`, schéma verze 5); starší útrata rozepsaná není. (3) **Zjistit polohu vkládá místo do názvu fotky** (ne na začátek popisku). Název zadaný z polohy je „zamčený“ (`title_locked`): korektura ani změna popisku ho nepřepíšou, a zapíše se do souboru (XMP/IPTC/Windows „Název“). Stávající automatický název (z první věty) se nahradí bez dotazu; vše lze vrátit novou polohou.
+
+Doplnění (12. 12. 2026): **každá volba v okně má na Stream Decku ikonu a barvu**, aby bylo na první pohled jasné, co udělá: zelená (✓, špendlík, jiskra) = potvrdit/vložit/korektura, modrá (tužka) = upravit, oranžová (kruhová šipka) = přepsat znovu, červená (koš) = smazat, šedá (✓ v kruhu, ×, šipka zpět) = ponechat/zavřít/zůstat. Ikonu a barvu určuje akce volby (`DECK_LOOK` v `app.js`).
+
+Doplnění (12. 12. 2026, 2): (a) **Ceny se zobrazují v korunách** (přibližný přepočet 23 Kč za 1 $, konstanta `USD_CZK` v `app.js`; v databázi zůstávají dolary) a ve stavovém řádku **menším písmem**. (a2) **Cena AI se sčítá ke každé fotce** (diktování, korektury, úpravy, poloha; tabulka `photo_cost`, schéma verze 6) a ukazuje se **vpravo nahoře nad fotkou, na řádku s cestou ke složce** („AI: 0,23 Kč“), ne ve stavovém řádku. Značka polohy u fotky je **jen ikona** bez textu (špendlík). (b) **Zjistit polohu vrací pravděpodobnosti**: AI odpoví až třemi variantami s procenty jistoty. Je-li nejlepší varianta **85 % a víc**, nabídne se jen ta; jinak se nabídnou **až tři varianty s procenty** (setříděné), uživatel vybere tu správnou, nebo Zavřít. Vybraná varianta se zapíše do názvu fotky a do paměti míst.
+
+#### 2.16.9 Automatická poloha
+Na přání uživatele (12. 12. 2026): vzhledem k nízké ceně se poloha zjišťuje **automaticky u každé fotky, která dostane popisek**. Jakmile se do fotky začne cokoli vkládat (psaní, začátek nahrávání, text z diktování, úprava), odešle se **na pozadí** požadavek (zmenšená fotka, stejně jako u tlačítka). Fotky **bez popisku** (označené „bez popisku“, smazané, prázdné) se neřeší. Každá fotka se zkouší nejvýš jednou za běh a ne, když už má uložené místo. **Jistá poloha (85 % a víc) se rovnou vloží do názvu fotky** bez dotazu; **nejistá se nabídne k výběru** (až 3 varianty s procenty), ale až když uživatel nenahrává a nemá otevřené okno; po odchodu z fotky se nabídka zahodí. Cena se píše do stavového řádku. Ruční tlačítko „Zjistit polohu“ zůstává **jen v programu** (na Stream Decku je pravé spodní tlačítko opět prázdné) a vždy se zeptá. U fotky je vpravo nahoře pod značkou stavu popisku **modrá kulatá značka se špendlíkem** bez textu (šedá během dotazu; popisek ukáže najetí myší); značka se řídí tím, že má fotka název z polohy. Automatiku lze vypnout v nastavení AI (správce); předává se jen zmenšený náhled.
+
+#### 2.16.10 Výběr více fotek a smazání vytvořených údajů
+Na přání uživatele (12. 12. 2026): v pásu miniatur lze **vybrat více fotek** (Ctrl+klik přidá/odebere, Shift+klik vybere rozsah; obyčejný klik výběr zruší a otevře fotku). Vybrané miniatury mají zelený rámeček a ✓. **Pravým tlačítkem na miniaturu** (nebo na výběr) se nabídne **„Smazat vše vytvořené“**: po potvrzení se u všech vybraných fotek smaže popisek, název, diktát, poloha (paměť míst), cena AI a značka „bez popisku“ a vymažou se i metadata v souboru; fotky samotné zůstanou. Starý popisek zůstane v historii popisků v databázi. Tlačítko Zpět tuto akci nevrací (historie Zpět se vyprázdní), proto je potvrzení.
+
+#### 2.16.11 Cena přepisu řeči
+Na přání uživatele (12. 12. 2026): přepis 30 s řeči vycházel na ~2 Kč. Příčina: automatický výběr vzal první „google/gemini“ model s audiem, což byl drahý model (`gemini-4-neon`, 3 $ / 1 M vstupních a 15 $ / 1 M výstupních tokenů, k tomu „přemýšlení“ u každého úseku). Zvuk se účtuje podle délky, ne podle počtu úseků, takže poslat nahrávku najednou by cenu zásadně nezměnilo. Řešení: (1) výchozí model pro přepis jsou **levné „lite“ modely** (pořadí: `gemini-3.5-flash-lite`, `gemini-2.5-flash-lite`, `gemini-3.1-flash-lite`; zhruba stokrát levnější), správce může model změnit v nastavení AI; (2) úseky jsou delší (řez při pauze po 2,5 s řeči, nejdéle 8 s), takže se méně opakuje pevná část dotazu. Text se i tak objevuje průběžně. (3) **Používané modely** (přepis i korektura) se ukazují malým písmem vpravo nahoře vedle ceny. (4) V nastavení AI se nabízejí **jen vhodné a levné modely** s orientační cenou (přepis: za minutu řeči; korektura: za popisek): přepis = modely se zvukem s cenou zvuku do 1 $ a výstupu do 5 $ za 1 M tokenů, korektura = Haiku, Gemini flash/lite a GPT mini/nano s výstupem do 6 $ za 1 M; bez „batch“, „free“ a alias variant. (5) Prázdný přepis se zapisuje do `%LOCALAPPDATA%\Fotoalbum\ai-prazdny.log` (odpověď AI bez zvuku) kvůli hledání příčiny. Kvalitu češtiny je třeba ověřit; případné chyby opraví Korektura.
+
+#### 2.16.3 Pořadí etap
+1. Klávesy F13–F18 + profil pro Stream Deck (vyzkoušet se Stream Deck Mobile v telefonu).
+2. Místo z GPS offline: zobrazení v poli popisku, zápis jako nadpis, úprava korektury.
+3. Vlastní doplněk pro Stream Deck se živými tlačítky.
+
+#### 2.17 Výběr podle roků v jednoduchém rozhraní (upřesnění 14. 12. 2026)
+- **Hlavní stránka = jen roky** (velké dlaždice) s krátkým popisem, co v roce je (názvy až 3 alb, dovolené první).
+- **Po otevření roku** se ukážou všechny složky s fotkami z toho roku (jaro, léto, Turecko…). **Skutečná hierarchie složek na disku se ignoruje** – např. obalová složka „2012 současnost OneDrive“ s podsložkami „2018“, „2019“ nevytváří vlastní album. Rok určuje datum pořízení fotky (bez data název složky).
+- Výjimka: složka označená jako **dovolená** drží své podsložky pohromadě jako jedno album; po jeho otevření se vybírá podsložka.
+- **Dovolená je poznat:** vpravo nahoře na dlaždici je značka **palma + text „dovolená“** – u dlaždice roku (obsahuje-li dovolenou), u alba dovolené i u jeho podsložek.
+
+**Postup popisování na dlaždicích (14. 12. 2026):** vlevo nahoře na každé dlaždici (rok, album, podsložka) je značka s procenty **hotovo** = (popsané + „bez popisku“) / všechny fotky dané dlaždice v daném roce (fotky ke smazání se nepočítají). Dlaždice alba s více částmi ukazuje součet jeho částí. **Dlaždice roku ukazuje nejvyšší procento z alb tohoto roku** (nejspíš to, na čem se pracovalo naposledy). Při 100 % je značka plná zelená; neúplné procento se zaokrouhluje dolů (99,6 % je 99 %). Zelené tlačítko „Pokračovat v popisování“ při najetí myší / výběru mění barvu celého tlačítka (zelený rámeček by na zeleném podkladu nebyl vidět).
+
+**Hledání i na stránce Popisovat fotky (14. 12. 2026):** vyhledávací pole s mikrofonem a ✕ je v záhlaví také u výběru roků v Pracovně (stejné jako ve Čtení). Hledá se v názvech všech složek včetně podsložek (celá cesta), v nadpisech, popiscích a datech. Výsledky (nalezená alba a fotky) se ukážou místo přehledu roků; **klepnutí na výsledek otevře složku v Pracovně** (u nalezené fotky rovnou na ní). Smazáním hledání (✕) se vrátí přehled roků.
+
+**Stream Deck a klávesnice na výběru roků a alb (14. 12. 2026):** na obrazovkách výběru (roky, alba, složky; v Pracovně i ve Čtení) se tlačítka Stream Decku přepnou na **kurzorové šipky, Otevřít a Zpět**: horní řada ◀ Vlevo, ▲ Nahoru, ▶ Vpravo; dolní řada ↶ Zpět, ▼ Dolů, ✓ Otevřít. Vybraná dlaždice je výrazně orámovaná; šipky se pohybují podle skutečné polohy dlaždic v mřížce, Otevřít = klepnutí na vybranou dlaždici, Zpět = o úroveň výš (z alb na roky, ze složek na alba); **na seznamu roků (úplně nahoře) Zpět nic nevrací, a proto přepíná stránky z horního menu** (Popisovat fotky ⇄ Prohlížet alba, případně další, až přibudou – přepíná postupně dokola); na tlačítku je název stránky, na kterou se přepne. Tlačítko má ikonu a barvu cílové stránky (Prohlížet alba = fialová kniha, Popisovat fotky = zelené pero), aby bylo na první pohled jasné, že přepíná stránku. Při zobrazených výsledcích hledání Zpět hledání zruší. Totéž platí pro klávesy (šipky, Enter, Esc) a pro klávesy F13–F18 (stejné příkazy jako dosud: F13 vlevo, F14 nahoru, F15 vpravo, F16 zpět, F17 dolů, F18 otevřít). Po otevření fotky se tlačítka vrátí k popisování.
+
+**Upřesnění 14. 12. 2026:** Procento „hotovo“ se na dlaždici u 0 % nezobrazuje. Hledání najde i **část slova** (od 3 znaků: „guatem“ najde Guatemalu) a je rychlé i na velkém katalogu. Horní tlačítka stránek mají vzhled záložek (aktivní je výrazná, ostatní tlumené). Tlačítko Pokračovat v popisování zesvětlí při najetí do světle zelené s tmavým textem. Zavírání okna je rychlé: záloha celého katalogu se při zavření dělá jen když poslední záloha je starší než 6 hodin.
+
+#### 2.18 Průvodce programem (návrh 15. 12. 2026)
+Na přání uživatele: interaktivní průvodce „pro úplné začátečníky“, který dědu provede rozhraním včetně Stream Decku.
+- **Kdy se spustí:** sám **při prvním spuštění** (po načtení programu, ne v nastavení). Znovu kdykoli tlačítkem **„? Jak na to“** v záhlaví (vedle ozubeného kola). Že už průvodce proběhl, se pamatuje v počítači (i když ho uživatel přeskočí – pak krátce oznámí, kde ho najde).
+- **Vzhled:** velká karta s krátkým textem (2–4 věty, velké písmo), ukazatel postupu („Část 2 z 5: Výběr fotek“) a **velká zelená tlačítka „Další ▶“**, menší „◀ Zpět“ a „Ukončit průvodce“. Zbytek obrazovky ztmavne a **popisovaný prvek je vysvícený** v rozhraní (tlustý pulzující rámeček), karta stojí vedle něj. Krok, jehož prvek teď není vidět (např. chybí klíč AI), se přeskočí.
+- **Učení zkoušením:** na výběru roků průvodce vyzve „Klepněte na rok, potom na album“ – vysvícená plocha je klikací a průvodce pokračuje sám, až se otevře fotka. Tlačítko **„Vyber za mě“** to udělá místo uživatele (Pokračovat v popisování, jinak první dlaždice).
+- **Obsah:** záložky Popisovat fotky / Prohlížet alba, tlačítko Jak na to, výběr roku (Pokračovat, dlaždice, procenta, palma), fotka a šipky, pole popisku, Diktovat, Korektura, Schválit a další / Další – bez popisku, Zpět, pás miniatur, Vybrat složku, stavový řádek, **Stream Deck** (volitelný), Prohlížet alba, závěr se shrnutím ve třech bodech.
+- **Stream Deck v průvodci:** obrázek šesti tlačítek ve stejných barvách a s týmiž nápisy jako skutečná tlačítka – pro popisování, pro výběr roků (šipky, Otevřít, Zpět) a pro okna s volbami. Uživatel může **zmáčknout skutečné tlačítko** (nebo klepnout na obrázek) a průvodce ukáže, co dělá; Stream Deck v tu chvíli zobrazuje stejné rozložení. V ostatních krocích má Stream Deck v horní řadě **◀ Zpět · Konec · Další ▶** pro ovládání průvodce.
+- **Upřesnění 16. 12. 2026:** (1) Krok o procentech a palmě vysvítí **dlaždici, která obě značky skutečně má**; když taková není, vezme dlaždici s aspoň jednou z nich, a když žádná, doplní značky **jen na ukázku** na první dlaždici (s poznámkou v textu; po kroku zmizí). (2) Krok o pásu miniatur ukazuje **skutečné ikony** značek (✓, tužka, ✎, –, ✕) s popisem, ne jen jejich slovní popis.
+- **Klávesy:** Enter a → = Další, ← = Zpět, Esc = ukončit. Průvodce nic nemění na fotkách ani v nastavení; jediná skutečná akce je otevření složky při zkoušení.
 
 ### 2.8 Automatické aktualizace (schváleno 12. 11. 2026)
 - Zdroj: **GitHub Releases** repozitáře (veřejné, bez přihlášení). Nástroj **Velopack** (MIT): instalace do profilu uživatele bez práv správce, rozdílové aktualizace, kontrola celistvosti.
@@ -292,6 +418,7 @@ Mají přednost před starším textem (2.7, 2.11, 2.12, 2.13), kde se liší.
 - **Útrata** za AI se sčítá z údajů OpenRouteru a je vidět v nastavení.
 - Do cloudu jde jen zvuk diktátu a text (popisek, název alba, datum, okolní popisky, slovníček) – fotky ne.
 - **Slovníček jmen a míst** (nastavení) se posílá s každým přepisem i korekturou.
+- **Fotky se do AI neposílají**, s jedinou výjimkou: po stisku **Zjistit polohu** jde zmenšený náhled fotky (2.16.4, přání uživatele 12. 12. 2026). Místo pořízení z GPS se zjišťuje **offline** (GeoNames, 2.16.2), nic se neodesílá; ke korektuře jde jen jeho název jako text.
 - Bez internetu / bez klíče: diktování a korektura nejsou dostupné, ruční psaní funguje dál.
 
 ## 4. Ukládání
@@ -390,12 +517,43 @@ Mají přednost před starším textem (2.7, 2.11, 2.12, 2.13), kde se liší.
 4. Staré vepsané popisky: přečtení a odstranění (kap. 7).
 5. **Čtecí režim – implementováno:** hlavní obrazovka s dovolenými a vyhledáváním (2.11), obě varianty čtení (2.3). Plánováno: „Pustit na televizi“ (2.3.1) a DLNA server pro TV (2.3.2).
 6. Tablet jako druhá obrazovka PC (kap. 9): poslech v domácí síti, párování QR kódem, probuzení PC.
+7. **Stream Deck Mini a místo z GPS v Pracovně – navrženo (2.16)**, pořadí v 2.16.3. Vzhled aplikace zůstává; program jde plně ovládat i bez Stream Decku.
+
+## 10.1 Zkušební varianta pro snadnější ovládání (13. 12. 2026)
+
+- Samostatné sestavení s prázdným souborem `preview.flag` vedle programu nemění automatické spouštění ve Windows. Sdílí knihovnu a nastavení s instalovanou verzí. Spouští se jen jedna verze současně.
+- V nastavení lze přepínat původní (výchozí) a jednoduché rozhraní nad stejným katalogem. Volba přežije restart. Jednoduchá varianta přímo pojmenuje popisování a prohlížení, zvýrazní hlavní akce a nabídne vedle dovolených i další alba.
+- Čtení přeskočí prázdný úvod při listování a přehrávání. Na celé obrazovce bude dostupný návrat myší. Vyhledávání má opakovaně využívat připravené údaje.
+- Automatické určení polohy je opět výchozí pro popisované fotky (2.16.9). Po prvním neprázdném psaném nebo přepsaném textu jde zmenšený náhled do AI. Pouhé otevření, zapnutí mikrofonu, prohlížení a přeskočení prázdné fotky dotaz nespustí. Správce může automatiku vypnout. Stejný hledaný výraz není třeba opakovaně posílat AI.
+- Vyzkoušet přímé promítání z PC dle 2.3.1. Po výběru přijímače zpřístupnit jen aktuální dočasný snímek vybrané TV, po ukončení přenos zavřít. Alternativou je zrcadlení obrazovky. Server alb podle 2.3.2 a párování tabletu zůstávají na později.
+
+### 10.1.1 Návrh živých tlačítek Stream Deck Mini (13. 12. 2026)
+
+Samostatná klikací ukázka `streamdeck/navrh.html` slouží k posouzení vzhledu a změn funkcí. Stávající doplněk, profily a zkratky zůstávají beze změny. Šipky jsou vždy nahoře po stranách. Horní prostřední tlačítko ovládá mikrofon nebo přehrávání alba. Při nahrávání je dostupné jen zastavení. Korektura je volitelná a není na prázdné fotce. Při čtení spodní řada nabízí návrat k albům, zobrazení na celé obrazovce a TV. Přijímač vybírá uživatel na počítači. Barva je vždy doplněna tvarem a textem. Před nasazením ověřit čitelnost na skutečných tlačítkách.
+
+### 10.1.2 Výběr fotek podle roku (13. 12. 2026)
+
+- V jednoduchém ovládání nahradí strom v obou záložkách obrázkový výběr. Při spuštění se nabídnou roky od nejnovějšího a návrat k poslední práci. Původní vzhled včetně stromu lze vrátit v nastavení. Zkušební sestavení předvolí jednoduché ovládání.
+- Rok vychází z data pořízení v katalogu, jinak z nejbližšího názvu složky s rokem. Zbytek patří pod „Bez roku“. Složka s více roky se nabídne v příslušných letech. Během prvního načítání se zařazení zpřesňuje. Výběr nemění uspořádání souborů.
+- Dlaždice roku ukáže místní náhledy, počet fotek a příklady alb. Po výběru roku jsou na jedné úrovni alba (např. Léto, dovolená). Pokud se album skládá z více složek, vpravo se nabídnou všechny složky s vlastními fotkami bez dalšího rozbalování, včetně fotek přímo v albu. Jediná složka se otevře rovnou. Ve Čtení lze také otevřít celé album.
+- Po výběru se otevře popisování nebo prohlížení. Při návratu zůstane zachovaný výběr. Popisek se před odchodem uloží. Náhledy i souhrny se vytvářejí bez AI.
+
+### 10.2 Fotokronika na 10″ tabletu (18. 12. 2026)
+
+- Android jako klient PC v domácí síti podle kap. 9. Společná alba, pozice, historie, popisování, korektura, hledání a čtení. Správa počítače, klíče, server, import z SD karty a vysypání označených fotek do koše zůstávají na PC.
+- Zachovat vzhled a názvy z PC, výběr podle roků, velké dotykové ovládání v obou orientacích. Hlavní akcí je diktování v češtině, ruční psaní je doplňkové. Nabídnout přepis v zařízení podle dostupnosti a stávající přepis přes PC.
+- Z čtení snadno spustit promítání přes PC na TV, listovat, přehrávat automaticky a zastavit. Volitelně připojit Stream Deck Mini dle 2.16 přímo k tabletu přes USB.
+- Cílový tablet je Chuwi HiPad s Androidem 8, 10,1″, 1920 × 1200, 3 GB RAM. Prohlížení na tabletu používá zmenšené snímky z PC. U starého WebView nabídnout aktualizaci.
+- Tablet má internet. Výchozí české diktování využívá přednostně službu Google v Androidu pro popisky, úvody i hledání. Offline přepis není potřeba. Při nedostupnosti Google lze využít systémovou službu nebo přepis přes PC. Zachovat ruční volbu přepisu přes PC a samostatnou korekturu AI.
+
+- Na úvodní obrazovce před párováním umožnit zkoušku českého diktování bez uložení do alba. Předem upozornit na případné odeslání hlasu systémovou službou.
 
 ## 11. Otevřené otázky
 
 1. Ukázkové fotky (2–3) s vepsaným textem pro test čtení a odstranění – dodá uživatel soukromě, ne do repozitáře.
 2. Výběr konkrétní služby pro přepis řeči a pro inpainting (po testu na ukázkách).
 3. Synology Drive u dědy: typ úlohy (synchronizace / zálohování) a zapnuté verzování na NAS.
-4. Model Android tabletu (velikost displeje, verze Androidu) – kvůli rozložení rozhraní a mikrofonu.
+4. Na Chuwi HiPad ověřit české diktování, verzi WebView, USB OTG a napájení Stream Deck Mini.
+5. Ukládá dědův fotoaparát GPS? Ověřit `exiftool -gps:all` na několika fotkách (2.16.2).
 
 **Vyřešeno:** tablet = Android; PC připojené kabelem (Wake-on-LAN); TV má Screen Mirroring i AllShare.

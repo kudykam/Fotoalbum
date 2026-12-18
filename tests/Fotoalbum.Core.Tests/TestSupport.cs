@@ -65,8 +65,16 @@ public static class Exif
             RedirectStandardOutput = true, UseShellExecute = false,
             StandardOutputEncoding = System.Text.Encoding.UTF8,
         };
-        foreach (var a in args) psi.ArgumentList.Add(a);
+        // Windows při přímém předání českého popisku na příkazové řádce měnil „é“ na „?“.
+        psi.RedirectStandardInput = true;
+        psi.StandardInputEncoding = new System.Text.UTF8Encoding(false);
+        psi.ArgumentList.Add("-@");
+        psi.ArgumentList.Add("-");
         using var p = System.Diagnostics.Process.Start(psi)!;
+        p.StandardInput.WriteLine("-charset");
+        p.StandardInput.WriteLine("filename=utf8");
+        foreach (var a in args) p.StandardInput.WriteLine(a);
+        p.StandardInput.Close();
         var o = p.StandardOutput.ReadToEnd();
         p.WaitForExit();
         return o;

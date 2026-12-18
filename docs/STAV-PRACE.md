@@ -50,7 +50,8 @@ Podle spec. kap. 10 „Etapy“ a 2.x:
 2. **Promítání na TV** Samsung UE46F5400 (2.3.1) a **vlastní DLNA server** (2.3.2) – **dělat až na výslovný pokyn**.
 3. **Tablet (Android) jako druhá obrazovka PC** (kap. 9): poslech v domácí síti, párování QR kódem, probuzení PC (Wake-on-LAN).
 4. Drobnosti: „Přesunout vybrané fotky do nové dovolené“ (2.7), přehrávání videí z karty, přibalit písma do aplikace, čitelný strom při hlubokém vnoření (2.10 – zkracování „…“, vodicí čáry, drobečková navigace; částečně hotovo).
-5. **Stabilní verze pro dědu** – až uživatel řekne „vydej to dědovi“ (tag `vX.Y.Z` bez `-test`).
+5. **Stream Deck Mini a místo z GPS v Pracovně** (spec. **2.16**, 12. 12. 2026): vzhled aplikace zůstává. Pořadí – (1) globální klávesy F13–F18 + profil Stream Decku (test se Stream Deck Mobile v telefonu), (2) místo z GPS offline (GeoNames) jako nadpis fotky, korektura místo z popisku odstraní, (3) doplněk se živými tlačítky.
+6. **Stabilní verze pro dědu** – až uživatel řekne „vydej to dědovi“ (tag `vX.Y.Z` bez `-test`).
 
 ## 5. Ještě neověřeno ve skutečnosti
 

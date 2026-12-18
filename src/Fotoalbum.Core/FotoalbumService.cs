@@ -3,17 +3,21 @@ using Fotoalbum.Core.Ai;
 namespace Fotoalbum.Core;
 
 public sealed record StateDto(bool Configured, string? Root, string? RootName, bool ExifToolOk, string? ExifToolVersion,
-    string? LastFolder, int PendingWrites, string? Problem, bool AutoImport, int TextSize, int? FolderPanelWidth = null, int? ThumbnailPanelWidth = null, string? ReadingLayout = null);
+    string? LastFolder, int PendingWrites, string? Problem, bool AutoImport, int TextSize, int? FolderPanelWidth = null, int? ThumbnailPanelWidth = null, string? ReadingLayout = null, bool SimpleUi = false, bool AutoLocate = true);
 
 /// <param name="OwnTotal">Fotky přímo ve složce (bez podsložek).</param>
 /// <param name="First">Nejstarší známé datum fotky ve složce i podsložkách (pro řazení podle data).</param>
 public sealed record FolderDto(string Path, string Name, string Kind, bool KindInherited, int Total, int Handled, int Done,
-    List<FolderDto> Children, bool Complete, int OwnTotal = 0, int OwnHandled = 0, string? First = null);
+    List<FolderDto> Children, bool Complete, int OwnTotal = 0, int OwnHandled = 0, string? First = null, string? CompletionBatch = null, string? Cover = null, int CoverRotation = 0,
+    List<FolderYearDto>? Years = null);
+
+/// <summary>Jen vlastní fotky složky. Nedatované se při zobrazení přiřadí podle názvu složky.</summary>
+public sealed record FolderYearDto(string Year, int Count, string Cover, int Rotation, int Handled = 0);
 
 public sealed record FolderCompletionDto(string Batch, List<string> Paths, List<PhotoDto>? Photos);
 
 public sealed record PhotoDto(string Path, string Name, string? Date, string Status, string Caption, bool IsDraft,
-    int Rotation, bool Vacation, string? Title, bool WritePending, string? WriteError, string Source, string? Raw);
+    int Rotation, bool Vacation, string? Title, bool WritePending, string? WriteError, string Source, string? Raw, bool PlaceKnown = false);
 
 public sealed record FolderPhotosDto(string Folder, string? LastPhoto, List<PhotoDto> Photos);
 
@@ -65,10 +69,11 @@ public sealed class FotoalbumService : IDisposable
     {
         _paths = paths;
         _settings = new SettingsStore(paths);
-        Ai = new AiService(aiHandler is null ? new HttpClient() : new HttpClient(aiHandler), secrets ?? new FileSecretStore(paths.DataDir),
-            () => _settings.Current, cost => _settings.Update(s => s.AiCostUsd += cost));
-        _recycleFactory = recycleFactory ?? (root => new FolderRecycleBin(root));
         Db = new CatalogDb(paths.CatalogFile);
+        Ai = new AiService(aiHandler is null ? new HttpClient() : new HttpClient(aiHandler), secrets ?? new FileSecretStore(paths.DataDir),
+            () => _settings.Current, cost => _settings.Update(s => s.AiCostUsd += cost),
+            (kind, model, cost) => { try { Db.AddUsage(kind, model, cost); } catch { } });
+        _recycleFactory = recycleFactory ?? (root => new FolderRecycleBin(root));
         Thumbs = new Thumbnails(paths.ThumbDir);
         Writer = new MetadataWriter(Db, () => _library, () => _exif, writeDelay);
         Reload();
@@ -100,8 +105,8 @@ public sealed class FotoalbumService : IDisposable
     {
         var lib = _library;
         return new StateDto(lib is not null, lib?.Root, lib is null ? null : Path.GetFileName(lib.Root.TrimEnd(Path.DirectorySeparatorChar)),
-            _exif is not null, _exif?.TryVersion(), Db.GetState("last_folder"), Writer.PendingCount + Db.GetPendingWrites().Count, _problem,
-            _settings.Current.AutoImport, _settings.Current.TextSize, _settings.Current.FolderPanelWidth, _settings.Current.ThumbnailPanelWidth, _settings.Current.ReadingLayout);
+            _exif is not null, _exif?.TryVersion(), Db.GetState("last_folder"), Writer.PendingCount + Db.CountPendingWrites(), _problem,
+            _settings.Current.AutoImport, _settings.Current.TextSize, _settings.Current.FolderPanelWidth, _settings.Current.ThumbnailPanelWidth, _settings.Current.ReadingLayout, Settings.SimpleUi, Settings.AutoLocate);
     }
 
     /// <summary>Nastaví kanál aktualizací (stable / test).</summary>
@@ -111,8 +116,11 @@ public sealed class FotoalbumService : IDisposable
         _settings.Update(s => { s.UpdateChannel = channel; s.UpdateChannelChosen = true; });
     }
 
-    public void Configure(string? photoRoot, string? exifToolPath, bool? autoImport = null, int? textSize = null)
+    public void Configure(string? photoRoot, string? exifToolPath, bool? autoImport = null, int? textSize = null,
+        bool? simpleUi = null, bool? autoLocate = null)
     {
+        if (simpleUi.HasValue) _settings.Update(s => s.SimpleUi = simpleUi.Value);
+        if (autoLocate.HasValue) _settings.Update(s => s.AutoLocate = autoLocate.Value);
         if (autoImport is { } ai) _settings.Update(s => s.AutoImport = ai);
         if (textSize is { } ts) _settings.Update(s => s.TextSize = Math.Clamp(ts, 80, 140));
         if (photoRoot is not null)
@@ -123,7 +131,7 @@ public sealed class FotoalbumService : IDisposable
             _settings.Update(s => s.PhotoRoot = full);
         }
         if (exifToolPath is not null) _settings.Update(s => s.ExifToolPath = exifToolPath.Trim().Length == 0 ? null : exifToolPath.Trim());
-        Reload();
+        if (photoRoot != null || exifToolPath != null) Reload();
     }
 
     public void SetReadingLayout(string layout)
@@ -145,26 +153,93 @@ public sealed class FotoalbumService : IDisposable
 
     // ---------- složky ----------
 
-    public FolderDto GetTree()
+    // Přehled složek na síťovém disku se čte pomalu: poslední výsledek se drží v paměti, vrací se hned
+    // a na pozadí se obnovuje (stavy popisků se berou vždy čerstvé z databáze).
+    private sealed record Scan(string Root, FolderNode Node, DateTime At);
+    private volatile Scan? _scan;
+    private int _scanning;
+
+    private sealed record ScanDto(string Path, string Name, List<string> Photos, List<ScanDto> Children);
+    private string ScanFile => Path.Combine(_paths.DataDir, "strom-cache.json");
+
+    /// <summary>Přehled složek se ukládá na místní disk, aby se po spuštění ukázal okamžitě (síťový disk se čte ~10 s).</summary>
+    private void SaveScan(string root, FolderNode node)
+    {
+        try
+        {
+            ScanDto To(FolderNode n) => new(n.Path, n.Name, n.PhotoPaths, n.Children.Select(To).ToList());
+            File.WriteAllText(ScanFile, System.Text.Json.JsonSerializer.Serialize(new { root, tree = To(node) }));
+        }
+        catch { }
+    }
+
+    private Scan? LoadScan(string root)
+    {
+        try
+        {
+            if (!File.Exists(ScanFile)) return null;
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(ScanFile));
+            if (doc.RootElement.GetProperty("root").GetString() != root) return null;
+            var dto = System.Text.Json.JsonSerializer.Deserialize<ScanDto>(doc.RootElement.GetProperty("tree").GetRawText(),
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            FolderNode From(ScanDto d) { var n = new FolderNode(d.Path, d.Name); n.PhotoPaths.AddRange(d.Photos); foreach (var c in d.Children) n.Children.Add(From(c)); return n; }
+            return dto is null ? null : new Scan(root, From(dto), DateTime.MinValue);
+        }
+        catch { return null; }
+    }
+
+    public FolderDto GetTree(bool fresh = false)
     {
         var lib = Library;
-        var node = lib.ScanTree();
+        FolderNode node;
+        _scan ??= LoadScan(lib.Root);
+        var cached = _scan;
+        if (!fresh && cached is { } c && c.Root == lib.Root)
+        {
+            node = c.Node;
+            if (DateTime.UtcNow - c.At > TimeSpan.FromSeconds(15) && Interlocked.CompareExchange(ref _scanning, 1, 0) == 0)
+                Task.Run(() =>
+                {
+                    try { var n = lib.ScanTree(); _scan = new Scan(lib.Root, n, DateTime.UtcNow); SaveScan(lib.Root, n); } catch { }
+                    finally { Volatile.Write(ref _scanning, 0); }
+                });
+        }
+        else
+        {
+            node = lib.ScanTree();
+            _scan = new Scan(lib.Root, node, DateTime.UtcNow);
+            SaveScan(lib.Root, node);
+        }
         var recs = Db.GetPhotos(node.AllPhotoPaths());
         var kinds = Db.GetFolderKinds();
-        return Map(node, FolderKind.Everyday);
+        var completions = Db.GetCompletionBatches();
+        var withYears = Settings.SimpleUi;
+        return Map(node);
 
-        FolderDto Map(FolderNode n, string parentKind)
+        FolderDto Map(FolderNode n)
         {
             // druh platí jen pro tu jednu složku – podsložky ho nedědí
             var kind = FolderKind.Normalize(kinds.GetValueOrDefault(n.Path)) ?? FolderKind.Everyday;
-            var children = n.Children.Select(c => Map(c, kind)).ToList();
+            var children = n.Children.Select(Map).ToList();
             int done = 0, handled = 0, total = 0;
-            string? first = null;
+            string? first = null, cover = null;
+            var years = new Dictionary<string, FolderYearDto>();
             foreach (var p in n.PhotoPaths)
             {
                 var r = recs.GetValueOrDefault(p);
                 var st = r?.Status ?? PhotoStatus.None;
                 if (st == PhotoStatus.MarkedDelete) continue;
+                cover ??= p;
+                if (withYears)
+                {
+                    var year = r?.DateTaken is { Length: >= 4 } date && int.TryParse(date.AsSpan(0, 4), out var y)
+                        && y is >= 1000 and <= 2999 ? date[..4] : "";
+                    var isHandled = st is PhotoStatus.Done or PhotoStatus.Manual or PhotoStatus.Skip ? 1 : 0;
+                    if (years.TryGetValue(year, out var group))
+                        years[year] = group with { Count = group.Count + 1, Handled = group.Handled + isHandled };
+                    else
+                        years[year] = new FolderYearDto(year, 1, p, r?.Rotation ?? 0, isHandled);
+                }
                 total++;
                 if (st is PhotoStatus.Done or PhotoStatus.Manual) { done++; handled++; }
                 else if (st == PhotoStatus.Skip) handled++;
@@ -174,7 +249,8 @@ public sealed class FotoalbumService : IDisposable
                 if (c.First is { } d && (first is null || string.CompareOrdinal(d, first) < 0)) first = d;
             return new FolderDto(n.Path, n.Name, kind, false, total + children.Sum(c => c.Total),
                 handled + children.Sum(c => c.Handled), done + children.Sum(c => c.Done), children, total > 0 && handled == total,
-                total, handled, first);
+                total, handled, first, completions.GetValueOrDefault(n.Path), cover,
+                cover == null ? 0 : recs.GetValueOrDefault(cover)?.Rotation ?? 0, withYears ? years.Values.ToList() : null);
         }
     }
 
@@ -182,10 +258,13 @@ public sealed class FotoalbumService : IDisposable
     public string KindOf(string folder) =>
         FolderKind.Normalize(Db.GetFolderKinds().GetValueOrDefault(folder)) ?? FolderKind.Everyday;
 
-    public void SetFolderKind(string folder, string? kind)
+    public void SetFolderKind(string folder, string? kind) => SetFolderKinds([folder], kind);
+
+    public void SetFolderKinds(IEnumerable<string> folders, string? kind)
     {
-        Library.Resolve(folder);
-        Db.SetFolderKind(folder, FolderKind.Normalize(kind));
+        var lib = Library;
+        var paths = folders.Select(folder => lib.ToRelative(lib.Resolve(folder))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        Db.SetFolderKinds(paths, FolderKind.Normalize(kind));
     }
 
     public FolderCompletionDto CompleteFolder(string folder, string? undoBatch)
@@ -193,7 +272,7 @@ public sealed class FotoalbumService : IDisposable
         // Před označením načti i starší popisky uložené jen v souborech.
         var photos = undoBatch is null ? OpenFolder(folder).Photos : null;
         var paths = photos?.Select(photo => photo.Path).ToList() ?? Library.ListPhotos(folder);
-        var (batch, changed) = Db.SetFolderSkipped(paths, undoBatch);
+        var (batch, changed) = Db.SetFolderSkipped(paths, undoBatch, folder);
         if (photos is not null)
         {
             var skipped = new HashSet<string>(changed, StringComparer.OrdinalIgnoreCase);
@@ -203,23 +282,32 @@ public sealed class FotoalbumService : IDisposable
     }
 
     /// <summary>Otevře složku: načte popisky a data ze souborů, které ještě neznáme nebo se změnily.</summary>
-    public FolderPhotosDto OpenFolder(string folder)
+    public FolderPhotosDto OpenFolder(string folder, bool quick = false, CancellationToken ct = default)
     {
         var lib = Library;
         var paths = lib.ListPhotos(folder);
         var recs = Db.GetPhotos(paths);
         var toImport = new List<string>();
-        foreach (var p in paths)
+        if (!quick)
         {
-            var fi = new FileInfo(lib.Resolve(p));
-            if (!recs.TryGetValue(p, out var r) || !r.Imported || r.FileSize != fi.Length || r.FileMtime != fi.LastWriteTimeUtc.Ticks)
-                toImport.Add(p);
+            // velikost a čas souborů se berou z jediného výpisu složky (ne po jednom souboru přes síť)
+            var infos = new Dictionary<string, (long Len, long Ticks)>(StringComparer.OrdinalIgnoreCase);
+            try { foreach (var fi in new DirectoryInfo(lib.Resolve(folder)).EnumerateFiles()) infos[fi.Name] = (fi.Length, fi.LastWriteTimeUtc.Ticks); } catch { }
+            foreach (var p in paths)
+            {
+                ct.ThrowIfCancellationRequested();
+                var (len, ticks) = infos.TryGetValue(System.IO.Path.GetFileName(p), out var known) ? known
+                    : (new FileInfo(lib.Resolve(p)) is var f ? (f.Length, f.LastWriteTimeUtc.Ticks) : default);
+                if (!recs.TryGetValue(p, out var r) || !r.Imported || r.FileSize != len || r.FileMtime != ticks)
+                    toImport.Add(p);
+            }
         }
         if (toImport.Count > 0 && _exif is not null)
         {
             var byFull = toImport.ToDictionary(lib.Resolve, p => p, StringComparer.OrdinalIgnoreCase);
             foreach (var m in _exif.Read(byFull.Keys))
             {
+                ct.ThrowIfCancellationRequested();
                 if (!byFull.TryGetValue(m.Path, out var rel)) continue;
                 var fi = new FileInfo(m.Path);
                 Db.ApplyImport(rel, m.Caption, m.DateTaken, fi.Length, fi.LastWriteTimeUtc.Ticks);
@@ -236,68 +324,52 @@ public sealed class FotoalbumService : IDisposable
         return new FolderPhotosDto(folder, last, list);
     }
 
-    /// <summary>
-    /// Dlaždice hlavní stránky Čtení: jen složky označené jako dovolená. Údaje jen z databáze –
-    /// soubory se nečtou, takže je to okamžité i u velké knihovny.
-    /// </summary>
+    /// <summary>Dlaždice dovolených jsou dostupné už před dokončením indexu fotek.</summary>
     public List<ReadingAlbumSummaryDto> GetReadingAlbums()
     {
         var lib = Library;
-        var root = lib.ScanTree();
-        var kinds = Db.GetFolderKinds();
         var intros = Db.GetAlbumIntros();
-        var vacations = new List<FolderNode>();
-        Collect(root);
-        var recs = Db.GetPhotos(vacations.SelectMany(v => v.AllPhotoPaths()));
         var result = new List<ReadingAlbumSummaryDto>();
-        foreach (var f in vacations)
+        foreach (var (path, kind) in Db.GetFolderKinds())
         {
-            var photos = f.AllPhotoPaths()
-                .Select(p => (Path: p, Rec: recs.GetValueOrDefault(p)))
-                .Where(x => x.Rec is not { MarkedDelete: true })
-                .ToList();
-            if (photos.Count == 0) continue;
-            var dated = photos.Where(x => x.Rec?.DateTaken is not null).OrderBy(x => x.Rec!.DateTaken, StringComparer.Ordinal).ToList();
-            var cover = dated.Count > 0 ? dated[0] : photos[0];
-            result.Add(new ReadingAlbumSummaryDto(f.Path, f.Name, intros.GetValueOrDefault(f.Path) ?? "", photos.Count,
-                cover.Path, cover.Rec?.Rotation ?? 0, dated.FirstOrDefault().Rec?.DateTaken, dated.LastOrDefault().Rec?.DateTaken));
+            if (FolderKind.Normalize(kind) != FolderKind.Vacation) continue;
+            var directory = lib.Resolve(path);
+            if (!Directory.Exists(directory)) continue;
+            var photos = Db.GetPhotosUnder(path).Where(photo => !photo.MarkedDelete)
+                .OrderBy(photo => photo.DateTaken ?? "9999")
+                .ThenBy(photo => photo.Path, StringComparer.CurrentCultureIgnoreCase).ToList();
+            var cover = photos.FirstOrDefault(photo => File.Exists(lib.Resolve(photo.Path)));
+            var to = photos.LastOrDefault(photo => photo.DateTaken is not null)?.DateTaken;
+            result.Add(new ReadingAlbumSummaryDto(path, Path.GetFileName(directory.TrimEnd(Path.DirectorySeparatorChar)),
+                intros.GetValueOrDefault(path) ?? "", photos.Count, cover?.Path, cover?.Rotation ?? 0, photos.FirstOrDefault()?.DateTaken, to));
         }
         return result;
-
-        void Collect(FolderNode n)
-        {
-            if (FolderKind.Normalize(kinds.GetValueOrDefault(n.Path)) == FolderKind.Vacation) vacations.Add(n);
-            foreach (var c in n.Children) Collect(c);
-        }
     }
 
-    /// <summary>Otevře album ke čtení: fotky složky, pak fotky podsložek (při prvním otevření se načtou ze souborů).</summary>
-    public ReadingAlbumDto GetReadingAlbum(string folder, CancellationToken ct)
+    /// <summary>Otevře album z dostupného katalogu a seznamu souborů. Metadata doplňuje indexer.</summary>
+    public ReadingAlbumDto GetReadingAlbum(string folder, CancellationToken ct, bool quick = false)
     {
         var lib = Library;
-        var dir = lib.Resolve(folder);
-        if (!Directory.Exists(dir)) throw new DirectoryNotFoundException("Složka neexistuje.");
-        var rel = lib.ToRelative(dir);
-        var node = FindNode(lib.ScanTree(), rel) ?? new FolderNode(rel, Path.GetFileName(dir));
+        if (!Directory.Exists(lib.Resolve(folder))) throw new DirectoryNotFoundException("Složka neexistuje.");
+        var node = lib.ScanTree(folder, ct);
+        var records = quick ? Db.GetPhotos(node.AllPhotoPaths()) : null;
         var photos = new List<ReadingPhotoDto>();
         Add(node);
-        var name = rel.Length == 0 ? Path.GetFileName(lib.Root.TrimEnd(Path.DirectorySeparatorChar)) : node.Name;
-        return new ReadingAlbumDto(rel, name, Db.GetAlbumIntros().GetValueOrDefault(rel) ?? "", photos);
+        return new ReadingAlbumDto(node.Path, node.Name, Db.GetAlbumIntros().GetValueOrDefault(node.Path) ?? "", photos);
 
         void Add(FolderNode n)
         {
             ct.ThrowIfCancellationRequested();
             if (n.PhotoPaths.Count > 0)
-                photos.AddRange(OpenFolder(n.Path).Photos.Where(p => p.Status != "del")
-                    .Select(p => new ReadingPhotoDto(p.Path, p.Name, p.Date, p.Title, p.IsDraft ? "" : p.Caption, p.Rotation)));
-            foreach (var c in n.Children) Add(c);
-        }
-
-        static FolderNode? FindNode(FolderNode n, string path)
-        {
-            if (string.Equals(n.Path, path, StringComparison.OrdinalIgnoreCase)) return n;
-            foreach (var c in n.Children) if (FindNode(c, path) is { } f) return f;
-            return null;
+            {
+                var own = records is null ? OpenFolder(n.Path, ct: ct).Photos
+                    : n.PhotoPaths.Select(path => ToDto(path, records.GetValueOrDefault(path), FolderKind.Everyday))
+                        .OrderBy(photo => photo.Date ?? "9999")
+                        .ThenBy(photo => photo.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+                photos.AddRange(own.Where(photo => photo.Status != "del").Select(photo => new ReadingPhotoDto(photo.Path, photo.Name, photo.Date, photo.Title,
+                    photo.IsDraft ? "" : photo.Caption, photo.Rotation)));
+            }
+            foreach (var child in n.Children) Add(child);
         }
     }
 
@@ -305,7 +377,9 @@ public sealed class FotoalbumService : IDisposable
     public SearchIndexDto GetSearchIndex()
     {
         var lib = Library;
-        var root = lib.ScanTree();
+        var cached = _scan;
+        var root = cached != null && cached.Root == lib.Root && DateTime.UtcNow - cached.At < TimeSpan.FromMinutes(1)
+            ? cached.Node : lib.ScanTree();
         var kinds = Db.GetFolderKinds();
         var intros = Db.GetAlbumIntros();
         var all = root.AllPhotoPaths().ToList();
@@ -432,12 +506,16 @@ public sealed class FotoalbumService : IDisposable
     // ---------- AI (diktování a korektura) ----------
 
     public sealed record AiStatusDto(bool HasKey, string? KeyHint, string? TextModel, string? AudioModel, string DefaultTextModel,
-        string? Glossary, string CaptionLength, double CostUsd);
+        string? Glossary, string CaptionLength, double CostUsd,
+        List<UsageDto> ByKind, List<UsageDto> ByMonth);
+    public sealed record UsageDto(string Name, int Count, double Cost);
 
     public AiStatusDto AiStatus()
     {
         var s = Settings;
-        return new AiStatusDto(Ai.HasKey, Ai.KeyHint, s.AiTextModel, s.AiAudioModel, AiService.DefaultTextModel, s.Glossary, s.CaptionLength, s.AiCostUsd);
+        var (kinds, months) = Db.GetUsage();
+        return new AiStatusDto(Ai.HasKey, Ai.KeyHint, s.AiTextModel, s.AiAudioModel, AiService.DefaultTextModel, s.Glossary, s.CaptionLength, s.AiCostUsd,
+            kinds.Select(k => new UsageDto(k.Kind, k.Count, k.Cost)).ToList(), months.Select(m => new UsageDto(m.Month, m.Count, m.Cost)).ToList());
     }
 
     public void ConfigureAi(string? key, string? textModel, string? audioModel, string? glossary, string? captionLength)
@@ -450,6 +528,54 @@ public sealed class FotoalbumService : IDisposable
             if (glossary is not null) s.Glossary = glossary.Trim();
             if (captionLength is "kratky" or "stredni" or "delsi") s.CaptionLength = captionLength;
         });
+    }
+
+    public PhotoDto SetTitle(string path, string? title)
+    {
+        EnsurePhoto(path);
+        Db.SetTitle(path, title);
+        Writer.Schedule(path);
+        return GetPhoto(path);
+    }
+
+    /// <summary>Hromadně smaže vše vytvořené u fotek (popisek, název, místo, cena AI). Vrací nové stavy fotek.</summary>
+    public List<PhotoDto> ResetPhotos(IEnumerable<string> paths)
+    {
+        var list = new List<PhotoDto>();
+        foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            EnsurePhoto(path);
+            Db.ResetPhoto(path);
+            Writer.Schedule(path);
+            list.Add(GetPhoto(path));
+        }
+        return list;
+    }
+
+    public double AddPhotoCost(string path, double usd) { EnsurePhoto(path); return usd > 0 ? Db.AddPhotoCost(path, usd) : Db.GetPhotoCost(path); }
+
+    public bool HasPlace(string path) => Db.HasPlace(path);
+
+    public void SavePlace(string path, string place)
+    {
+        EnsurePhoto(path);
+        if (string.IsNullOrWhiteSpace(place)) return;
+        Db.SavePlace(path, ParentOf(path), place.Trim(), Db.GetPhoto(path)?.DateTaken);
+    }
+
+    /// <summary>Místa už určená u okolních fotek (nejdřív stejná složka, podle blízkosti data), nejvýš 6 různých. Slouží AI jen jako upřesnění.</summary>
+    public List<string> KnownPlacesFor(string path)
+    {
+        var folder = ParentOf(path);
+        var i = folder.LastIndexOf('/');
+        var parent = i > 0 ? folder[..i] : "";
+        var date = Db.GetPhoto(path)?.DateTaken;
+        DateTime.TryParse(date, out var d);
+        double Dist(string? x) => d != default && DateTime.TryParse(x, out var o) ? Math.Abs((o - d).TotalDays) : 1e9;
+        return Db.GetPlaces(folder, parent)
+            .OrderBy(x => string.Equals(x.Folder, folder, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+            .ThenBy(x => Dist(x.Date))
+            .Select(x => x.Place).Distinct(StringComparer.OrdinalIgnoreCase).Take(6).ToList();
     }
 
     /// <summary>Kontext pro korekturu: album, datum a popisky sousedních fotek.</summary>
@@ -467,7 +593,7 @@ public sealed class FotoalbumService : IDisposable
                 neighbours.Add(r.Caption);
         var date = recs.GetValueOrDefault(path)?.DateTaken;
         if (date is not null && DateTime.TryParse(date, out var d)) date = d.ToString("d. M. yyyy");
-        return new CaptionContext(AlbumName(folder), date, neighbours, Settings.Glossary ?? "", Settings.CaptionLength);
+        return new CaptionContext(AlbumName(folder), date, neighbours, Settings.Glossary ?? "", Settings.CaptionLength, recs.GetValueOrDefault(path)?.Title);
     }
 
     // ---------- mazání ----------
@@ -519,7 +645,15 @@ public sealed class FotoalbumService : IDisposable
     public void Shutdown()
     {
         Writer.FlushAll();
-        try { BackupCatalog(); } catch (IOException) { /* záloha se zkusí příště */ }
+        // Záloha celého katalogu je pomalá, proto se při zavírání dělá jen když poslední není čerstvá (zavírání okna má být rychlé).
+        try { if (!RecentBackupExists(TimeSpan.FromHours(6))) BackupCatalog(); } catch (IOException) { /* záloha se zkusí příště */ }
+    }
+
+    private bool RecentBackupExists(TimeSpan age)
+    {
+        var dir = _library is { } lib ? Path.Combine(lib.DatabaseDir, "zaloha") : null;
+        if (dir is null || !Directory.Exists(dir)) return false;
+        return Directory.EnumerateFiles(dir, "katalog-*.db").Any(f => DateTime.Now - File.GetLastWriteTime(f) < age);
     }
 
     // ---------- pomocné ----------
@@ -546,7 +680,7 @@ public sealed class FotoalbumService : IDisposable
         };
         return new PhotoDto(path, Path.GetFileName(path), r.DateTaken, status, r.Caption, r.IsDraft, r.Rotation,
             folderKind == FolderKind.Vacation, r.IsDraft ? null : r.Title ?? CaptionTitle.From(r.Caption), r.NeedsFileWrite, r.WriteError,
-            r.CaptionSource, r.RawDictation.Length > 0 ? r.RawDictation : null);
+            r.CaptionSource, r.RawDictation.Length > 0 ? r.RawDictation : null, r.TitleLocked);
     }
 
     public void Dispose()

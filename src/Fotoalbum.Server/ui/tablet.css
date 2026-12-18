@@ -1,0 +1,65 @@
+/* Dotyková varianta má vlastní mřížku nezávislou na šířkách panelů uložených na PC. */
+.tablet #closeBtn,.tablet #thumbGrip,.tablet #upd,.tablet #tourBtn,.tablet #railFolder,
+.tablet .rail .prog,.tablet .bar .brand,.tablet #aiCost{display:none!important}
+.tablet button,.tablet label{touch-action:manipulation;min-height:48px}
+.tablet .app{height:100%;min-height:0}
+.tablet .content{display:grid;grid-template-rows:minmax(0,1fr)}
+.tablet #work{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.tablet #work:not(.browse):not(.picking){grid-template-rows:minmax(0,1fr) 88px}
+.tablet .bar{padding:4px 10px;gap:6px}
+.tablet .bar .work-actions .t{display:inline}
+.tablet .search{flex:1 1 235px}
+.tablet #searchMic{min-width:58px;background:var(--accent);color:var(--accent-ink);font-size:23px}
+.tablet #searchMic.recording{background:var(--rec)}
+.tablet .y-inner{padding:18px}
+.tablet .y-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr))}
+.tablet .y-head{margin-bottom:15px}
+.tablet .y-copy strong{font-size:22px}
+.tablet .rail{grid-template:1fr / minmax(0,1fr) 140px;border:0}
+.tablet #nextUndone{margin:8px 8px 8px 0;width:auto}
+.tablet #strip{flex-direction:row;overflow:auto hidden;min-width:0}
+.tablet .thumb{width:110px;height:74px}
+.tablet #workspace{display:grid;grid-template:"crumbs caption" auto "stage caption" minmax(0,1fr) "status caption" auto / minmax(0,1fr) clamp(315px,34vw,420px);gap:8px;padding:8px;overflow:auto}
+.tablet #stage{height:auto;min-height:170px;min-width:0}
+.tablet #status{min-height:0;max-height:46px;white-space:normal;overflow:auto}
+.tablet #cap{display:flex;flex-direction:column;height:auto;min-height:350px;margin:0;padding:9px;gap:8px;min-width:0}
+.tablet .cap-h{gap:4px;font-size:15px}
+.tablet .cap-h button{min-height:42px}
+.tablet .cap-body{flex:1;min-height:80px}
+.tablet #ta{font-size:21px;line-height:1.35;padding:9px}
+.tablet .acts{min-height:auto}
+.tablet #aiRow{display:grid;grid-template-columns:1fr 1fr}
+.tablet #mic{grid-column:1/-1;min-height:68px;font-size:25px;border-radius:16px;background:var(--accent);color:var(--accent-ink)}
+.tablet #mic.on{background:var(--rec);color:var(--rec-ink)}
+.tablet .acts .ai{font-size:16px;white-space:normal}
+.tablet #ok{min-height:58px;font-size:19px}
+.tablet .reader-tools{flex-wrap:wrap;gap:6px}
+.tablet .reader-tools .b{min-height:50px}
+.tablet #tvButton{background:var(--accent);color:var(--accent-ink);font-size:19px;padding-inline:18px}
+.tablet .reader-nav .b{min-width:135px}
+.tablet .reader-status{font-size:17px}
+.tablet .reader-nav{align-items:center}
+.tablet .dlg{max-height:90vh;overflow:auto}
+.tablet .dlg .b{min-height:56px;font-size:19px}
+.tablet .reader.expanded{position:fixed;inset:0;background:#000;z-index:5}
+.tablet .expanded .reader-nav,.tablet .expanded .reader-tools{display:none}
+.tablet .expanded .photo-page{position:absolute;inset:0}
+@media (orientation:portrait),(max-width:740px){
+  .tablet #workspace{grid-template:"crumbs" auto "stage" minmax(180px,1fr) "caption" auto "status" auto / minmax(0,1fr)}
+  .tablet #cap{min-height:0;height:clamp(305px,34vh,410px)}
+  .tablet #aiRow{grid-template-columns:1fr 1fr}
+  .tablet .acts{display:grid;grid-template-columns:1fr 1fr}
+  .tablet #aiRow{display:contents}
+  .tablet #mic{grid-column:1;grid-row:1}
+  .tablet #ok{grid-column:2;grid-row:1}
+  .tablet .bar .work-actions .t{display:none}
+  .tablet .app.reading-full .reader-page:not(.overlay):not(.photo-page){grid-template-columns:1fr;grid-template-rows:55% 45%}
+  .tablet .reader-image img{max-height:38vh}
+}
+@media (max-height:620px) and (orientation:landscape){
+  .tablet #work:not(.browse):not(.picking){grid-template-rows:minmax(0,1fr) 72px}
+  .tablet .thumb{width:90px;height:60px}
+  .tablet #cap{min-height:345px;gap:5px}
+  .tablet #mic{min-height:55px}
+  .tablet #status{display:none}
+}

@@ -24,6 +24,8 @@ internal sealed class TrayContext : ApplicationContext
     private RunningServer? _server;
     private Updater? _updater;
     private MainForm? _window;
+    private GlobalKeys? _keys;
+    private StreamDeckPipe? _deck;
     private bool _importBusy;
     private bool _exitAfterWindowCloses;
     private bool _shutDown;
@@ -33,7 +35,8 @@ internal sealed class TrayContext : ApplicationContext
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         SynchronizationContext.SetSynchronizationContext(_ui);
 
-        var autostart = new ToolStripMenuItem("Spouštět s Windows") { CheckOnClick = true, Checked = IsAutostart() };
+        var preview = File.Exists(Path.Combine(AppContext.BaseDirectory, "preview.flag"));
+        var autostart = new ToolStripMenuItem("Spouštět s Windows") { CheckOnClick = true, Checked = IsAutostart(), Enabled = !preview };
         autostart.CheckedChanged += (_, _) => SetAutostart(autostart.Checked);
         var menu = new ContextMenuStrip { Font = new Font("Segoe UI", 11f) };
         menu.Items.Add("Otevřít Fotokroniku", null, (_, _) => ShowWindow()).Font = new Font("Segoe UI", 11f, FontStyle.Bold);
@@ -52,9 +55,13 @@ internal sealed class TrayContext : ApplicationContext
         };
         _tray.DoubleClick += (_, _) => ShowWindow();
 
+        // Stream Deck (F13–F18): stisk otevře / přenese dopředu okno a provede akci jako tlačítko na obrazovce
+        try { _keys = new GlobalKeys(OnStreamDeckKey); } catch (Exception e) { Log.Error(e); }
+        try { _deck = new StreamDeckPipe(OnStreamDeckKey, _ui); } catch (Exception e) { Log.Error(e); }
+
         // Fotoalbum se samo zařadí mezi programy spouštěné s Windows (aby fungovalo kopírování z karty);
         // když to uživatel v menu vypne, už se to znovu nezapne.
-        if (!AutostartWasDisabled() && (!IsAutostart() || !AutostartPointsHere())) { SetAutostart(true); autostart.Checked = true; }
+        if (!preview && !AutostartWasDisabled() && (!IsAutostart() || !AutostartPointsHere())) { SetAutostart(true); autostart.Checked = true; }
 
         // Druhé spuštění Fotoalba (ikona na ploše) jen otevře okno této instance.
         _showWait = ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => _ui.Post(__ => ShowWindow(), null), null, -1, false);
@@ -72,6 +79,7 @@ internal sealed class TrayContext : ApplicationContext
             _server = await ServerHost.StartAsync(new ServerOptions
             {
                 HostKind = "pc",
+                TvServer = true,
                 RecycleBinFactory = _ => new WindowsRecycleBin(),
                 PickFolder = PickFolderAsync,
                 Secrets = new DpapiSecretStore(),
@@ -113,9 +121,11 @@ internal sealed class TrayContext : ApplicationContext
             return;
         }
         _window = new MainForm(_server);
+        _window.DeckState += json => _deck?.SendState(json);
         _window.FormClosed += (_, _) =>
         {
             _window = null;
+            _deck?.SendState("{\"open\":false}");
             if (_exitAfterWindowCloses) FinishExit();
             else if (_updater?.ApplyIfReady(Shutdown) == true) { /* program se aktualizuje a sám znovu spustí u hodin */ }
             else _tray.ShowBalloonTip(4000, "Fotokronika", "Vše je uloženo. Fotokronika dál hlídá kartu z fotoaparátu – ikona je tady u hodin.", ToolTipIcon.Info);
@@ -146,7 +156,19 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (_shutDown) return;
         _shutDown = true;
+        try { _keys?.Dispose(); _keys = null; } catch (Exception e) { Log.Error(e); }
+        try { _deck?.Dispose(); _deck = null; } catch (Exception e) { Log.Error(e); }
         try { _server?.Service.Shutdown(); } catch (Exception e) { Log.Error(e); }
+    }
+
+    /// <summary>Klávesa ze Stream Decku. Zavřené okno se jen otevře (bez akce, aby se nic nestalo naslepo),
+    /// otevřené okno se přenese dopředu a provede příkaz.</summary>
+    private void OnStreamDeckKey(string command)
+    {
+        if (_server is null || _shutDown) return;
+        var wasOpen = _window is { IsDisposed: false };
+        ShowWindow();
+        if (wasOpen) _window?.SendCommand(command);
     }
 
     private Task<string?> PickFolderAsync()

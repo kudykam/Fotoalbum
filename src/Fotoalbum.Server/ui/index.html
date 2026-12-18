@@ -6,6 +6,10 @@
 <title>Fotokronika</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="simple.css">
+<link rel="stylesheet" href="years.css">
+<link rel="stylesheet" href="tour.css">
+<link rel="stylesheet" href="tablet.css">
 </head>
 <body>
 <div class="app" id="app">
@@ -29,6 +33,7 @@
     <span class="pending" id="pending" hidden></span>
     <span class="ver" id="ver"></span>
     <span class="upd" id="upd" hidden></span>
+    <button class="b sm helpbtn" id="tourBtn" hidden title="Průvodce programem – ukáže krok za krokem, jak se program ovládá"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.2a2.8 2.8 0 015.4 1c0 1.9-2.7 2.4-2.7 4.1"/><circle cx="12" cy="17.6" r=".6" fill="currentColor"/></svg><span class="t">Jak na to</span></button>
     <button class="gear" id="gearBtn" title="Nastavení (pro správce)" aria-label="Nastavení"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg></button>
     <button class="close" id="closeBtn">Zavřít program</button>
   </header>
@@ -43,7 +48,7 @@
         <div class="side-h"><h2>Složky s fotkami</h2><button class="icon-btn" id="sideBtn" aria-label="Skrýt složky" title="Skrýt / ukázat složky"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button></div>
         <ul class="tree" id="tree"></ul>
         <div class="filters">
-          <div class="seg photo-filter" id="photoFilter" role="group" aria-label="Které fotky ukázat">
+          <div class="seg" id="folderFilter" role="group" aria-label="Které složky ukázat">
             <button type="button" data-f="all" aria-pressed="true">Vše</button>
             <button type="button" data-f="undone" aria-pressed="false">Nepopsané</button>
             <button type="button" data-f="done" aria-pressed="false">Popsané</button>
@@ -55,13 +60,15 @@
         </div>
       </aside>
       <div class="splitter" id="folderGrip" role="separator" aria-label="Šířka složek" aria-orientation="vertical" aria-controls="folderPanel" tabindex="0"></div>
+      <main id="years" hidden aria-label="Výběr fotek podle roku"></main>
       <main class="main" id="workspace">
-          <nav class="crumbs" id="crumbs" aria-label="Cesta ke složce" hidden></nav>
+          <div class="crumbrow"><button id="chooseFolder" class="b small" hidden>← Vybrat složku</button><nav class="crumbs" id="crumbs" aria-label="Cesta ke složce" hidden></nav><span class="aimodels" id="aiModels" title="Modely AI, které se právě používají (změna v nastavení AI)"></span><span class="aicost" id="aiCost" title="Cena posledního dotazu na AI" hidden></span></div>
           <div class="stage" id="stage">
             <img id="photo" alt="">
             <div class="meta" id="meta"></div>
             <div class="state" id="state"></div>
-            <div class="loading" id="loading" hidden><span class="spin"></span>Načítám složku…</div>
+            <div class="placetag" id="placeTag" hidden></div>
+            <div class="loading" id="loading" hidden><span class="spin"></span>Načítám fotky…</div>
             <button class="nav l" id="pL" aria-label="Předchozí fotka"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 5l-7 7 7 7"/></svg></button>
             <button class="nav r" id="pR" aria-label="Další fotka"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 5l7 7-7 7"/></svg></button>
           </div>
@@ -70,13 +77,14 @@
               <button class="linkbtn" id="rawBtn" hidden>Původní text</button>
               <button class="capbtn" id="clear" title="Smazat celý popisek"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Smazat text</button></div>
             <div class="cap-body">
+              <div class="waitov" id="waitOv" hidden><span class="spin dark"></span><span id="waitT"></span></div>
               <div id="busyBar" hidden class="shimmer"></div>
               <textarea id="ta" placeholder="Napište, co je na fotce."></textarea>
               <div class="rawbox" id="rawBox" hidden><div class="rawtxt" id="rawTxt"></div><button class="b small" id="useRaw">Vrátit původní text do pole</button></div>
               <div class="fix" id="fix" hidden><span class="lbl">Pokyn k úpravě</span><span class="t" id="fixT"></span></div>
               <div class="warn" id="writeErr" hidden></div>
             </div>
-            <div class="foot">
+            <div class="foot" hidden> <!-- tlačítka jsou skrytá (ovládá je Stream Deck a klávesy); patička jen informuje -->
               <button class="b" id="prev" title="Předchozí fotka"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 5l-7 7 7 7"/></svg><span class="t">Předchozí</span></button>
               <button class="b" id="next" title="Další fotka"><span class="t">Další</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 5l7 7-7 7"/></svg></button>
               <button class="b skipbtn" id="skip" title="Fotka nepotřebuje popisek – přejde se na další (klávesa B)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>Bez popisku – další fotka</button>
@@ -85,11 +93,12 @@
               <div class="aibtns" id="aiRow" hidden>
                 <button class="b mic" id="mic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg><span id="micT">Diktovat</span></button>
                 <button class="b ai" id="ai"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span id="aiT">Korektura</span></button>
+                <button class="b ai" id="locate" title="Pošle zmenšenou fotku do AI a zkusí poznat, kde byla vyfocena"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0114 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span id="locateT">Zjistit polohu</span></button>
               </div>
               <button class="b okbtn" id="ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg><span id="okT">Schválit a další fotka</span></button>
-              <div class="hint" id="hint">Text můžete kdykoli psát nebo opravovat přímo v poli.</div>
             </div>
           </section>
+        <footer class="status" id="status"><span class="st-info" id="hint"></span><span class="st-res" id="stRes"></span></footer>
       </main>
       <main class="library" id="library" hidden></main>
       <div class="splitter" id="thumbGrip" role="separator" aria-label="Šířka miniatur" aria-orientation="vertical" aria-controls="strip" tabindex="0"></div>
@@ -106,6 +115,10 @@
 <div id="folderMenu" class="folder-menu" hidden></div>
 <div id="modalHost"></div>
 <script src="app.js"></script>
+<script src="tablet.js"></script>
+<script src="tv.js"></script>
+<script src="years.js"></script>
 <script src="reading.js"></script>
+<script src="tour.js"></script>
 </body>
 </html>

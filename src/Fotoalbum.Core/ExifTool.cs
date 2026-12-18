@@ -43,12 +43,14 @@ public sealed class ExifTool
         return null;
     }
 
+    private string? _version;
     public string? TryVersion()
     {
+        if (_version != null) return _version;
         try
         {
             var (code, output, _) = Run(["-ver"], TimeSpan.FromSeconds(15));
-            return code == 0 ? output.Trim() : null;
+            return _version = code == 0 ? output.Trim() : null;
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or FileNotFoundException or InvalidOperationException)
         {
