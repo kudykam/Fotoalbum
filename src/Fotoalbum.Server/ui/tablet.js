@@ -117,32 +117,30 @@ function tabletBack() {
   document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
 }
 
-function tabletKeys() {
-  const click = id => () => $(id)?.click();
-  const keys = Array(6).fill(null);
-  if (R.on) { keys[1]=["Stop",recStop]; return keys; }
-  const opts = [...$("modalHost").querySelectorAll("[data-a]")];
-  if (opts.length) {
-    opts.slice(0,6).forEach((b,i) => { keys[dlgSlots(opts.length)[i]]=[b.dataset.k || b.textContent.trim().slice(0,12),()=>b.click()]; });
-    return keys;
-  }
-  if ($("modalHost").innerHTML || B.intro || $("work").hidden) return keys;
-  if (picking()) {
-    ["Vlevo","Nahoru","Vpravo","Zpět","Dolů","Otevřít"].forEach((t,i) => { keys[i]=[t,()=>command(Object.keys(COMMANDS)[i])]; });
-  } else {
-    const read = S.view !== "work";
-    const ids = read ? ["readerPrev","autoPlay","readerNext","readerBack","fullScreen","tvButton"]
-      : ["prev","mic","next","undo","ai","ok"];
-    const titles = read ? ["Zpět",B.autoplay?"Stop":"Přehrát","Další","Alba","Celá",tv.active?"TV stop":"TV"]
-      : ["Zpět","Diktovat","Další","Vrátit","Opravit",noCaption()?"Přeskočit":"Schválit"];
-    ids.forEach((id,i) => { if ($(id) && !$(id).disabled && !$(id).closest("[hidden]")) keys[i]=[titles[i],click(id)]; });
-  }
-  return keys;
+/* Stream Deck na tabletu: stejný stav (deckState), stejné příkazy (command) a stejný vzhled tlačítek jako na PC (deckview.js).
+   Každé tlačítko se vykreslí jako bitmapa 80×80 a pošle se do Androidu jen při změně. */
+const deckActions = () => Object.keys(COMMANDS);
+const deckSent = Array(6).fill("");
+function tabletDeckDraw() {
+  let st; try { st = JSON.parse(deckState()); } catch { return; }
+  deckActions().forEach((action,i) => {
+    const svg = deckKey(deckLook(action,st));
+    if (svg === deckSent[i]) return;
+    deckSent[i] = svg;
+    const img = new Image();
+    img.onload = () => {
+      if (deckSent[i] !== svg) return;
+      const c = document.createElement("canvas"); c.width = c.height = 80;
+      const g = c.getContext("2d"); g.drawImage(img,0,0,80,80);
+      const px = g.getImageData(0,0,80,80).data;
+      let bin = ""; for (let k = 0; k < px.length; k++) bin += String.fromCharCode(px[k]);
+      Fotokronika.image(i,btoa(bin));
+    };
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  });
 }
-function tabletKey(i) { tabletKeys()[i]?.[1](); }
-if (window.Fotokronika) {
-  setInterval(() => Fotokronika.labels(tabletKeys().map(k => k?.[0].replaceAll("|"," ") || "").join("|")),350);
-}
+function tabletKey(i) { command(deckActions()[i]); }
+if (window.Fotokronika && Fotokronika.image) setInterval(tabletDeckDraw,350);
 
 /* Přiblížení jen samotné fotky: dva prsty = zoom, jeden prst po přiblížení = posun, dvojité klepnutí = původní velikost.
    Celá stránka se nezvětšuje (viewport + touch-action). */

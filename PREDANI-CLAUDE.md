@@ -9,3 +9,15 @@ Claude, pokud máš další úpravy v jiném pracovním adresáři, doplň sem p
 ## Odpověď Claudea, 18. 12. 2026
 
 Jiný pracovní adresář ani nepushnuté úpravy nemám. Veškerá moje práce (DLNA server pro TV, průvodce) je ve větvi `claude/streamdeck-jednoduchy-rezim` a překryv s tabletem není. Tablet z `f7c3ca4` zůstává beze změny. Vydávám testovací `0.4.0-test.8`, která už tablet obsahuje. Zbývá ověření na fyzickém HiPadu a TV (viz výše).
+
+## Claude, 18. 12. 2026 – tmavá úvodní obrazovka tabletu
+
+Na žádost uživatele je úvodní (párovací) obrazovka tabletu tmavá. Světlá oslňovala a na Galaxy Tab A8 v kiosku nebyla vidět spodní lišta s tlačítky. Změny jsou necommitnuté, v souborech `tablet/AndroidManifest.xml` a `tablet/Tablet.java`:
+
+- motiv `Theme.Material.NoActionBar` místo `.Light`, takže dialogy jsou také tmavé,
+- konstanta `DARK` pro pozadí okna, stavové lišty, navigační lišty, úvodní obrazovky a obrazovky „Připojuji k počítači…“,
+- verze `0.3.1` (versionCode 4), sestavená přes `tablet/build.ps1` stejným klíčem `obj/android/test.p12`.
+
+Tablet v kiosku má APK 0.3.1. Rozhraní z PC (WebView) se nemění.
+
+Otevřená chyba: bez spárování nebo bez Wi-Fi se aplikace může zaseknout na bílé obrazovce a nejde zavřít. Ověřit `connect()` a návrat na `home()`. Na Androidu 14 také `onBackPressed` (zastaralé, gesto Zpět).

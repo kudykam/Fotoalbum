@@ -26,10 +26,15 @@ public class Tablet extends Activity {
     PermissionRequest audio;
     Deck deck;
     boolean listening, testing;
+    /** Tmavé pozadí úvodních obrazovek, aby na tabletu neoslňovaly. */
+    static final int DARK = 0xff16201c;
     int attempts;
 
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        getWindow().getDecorView().setBackgroundColor(DARK);
+        getWindow().setStatusBarColor(DARK);
+        getWindow().setNavigationBarColor(DARK);
         getWindow().getDecorView().setOnApplyWindowInsetsListener((v,i) -> {
             v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
             return i.consumeSystemWindowInsets();
@@ -44,11 +49,11 @@ public class Tablet extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setGravity(Gravity.CENTER);
-        l.setBackgroundColor(0xfff6f5ee);
+        l.setBackgroundColor(DARK);
         TextView t = new TextView(this);
         t.setGravity(Gravity.CENTER);
         t.setTextSize(24);
-        t.setTextColor(0xff194b40);
+        t.setTextColor(0xffd6e4dc);
         t.setText("Fotokronika\n\n" + message + "\n");
         l.addView(t);
         if (prefs.contains("code")) button(l,"Připojit znovu",v -> connect(prefs.getString("code","")));
@@ -68,11 +73,13 @@ public class Tablet extends Activity {
         } else {
             TextView note = new TextView(this);
             note.setTextSize(18);
+            note.setTextColor(0xffb8c4be);
             note.setText("V tabletu chybí služba řeči. Diktování přes PC vyžaduje nastavenou AI.");
             l.addView(note);
         }
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
+        scroll.setBackgroundColor(DARK);
         scroll.addView(l);
         setContentView(scroll);
     }
@@ -157,7 +164,8 @@ public class Tablet extends Activity {
     void connect(String code) {
         int attempt = ++attempts;
         TextView msg = new TextView(this);
-        msg.setTextSize(24); msg.setGravity(Gravity.CENTER); msg.setText("Připojuji k počítači…"); setContentView(msg);
+        msg.setTextSize(24); msg.setGravity(Gravity.CENTER); msg.setText("Připojuji k počítači…");
+        msg.setBackgroundColor(DARK); msg.setTextColor(0xffd6e4dc); setContentView(msg);
         pool.execute(() -> {
             try {
                 Connection pc = new Connection(code);
@@ -221,7 +229,14 @@ public class Tablet extends Activity {
             @JavascriptInterface public boolean available() { return speechAvailable(); }
             @JavascriptInterface public void start() { runOnUiThread(Tablet.this::listen); }
             @JavascriptInterface public void stop() { runOnUiThread(() -> { if (speech != null) speech.stopListening(); }); }
-            @JavascriptInterface public void labels(String text) { deck.labels = text; }
+            @JavascriptInterface public void labels(String text) {} // kompatibilita
+            @JavascriptInterface public void image(int slot,String rgba) {
+                if (slot < 0 || slot > 5) return;
+                try {
+                    byte[] data = android.util.Base64.decode(rgba,android.util.Base64.DEFAULT);
+                    if (data.length == 80*80*4) deck.images[slot] = data;
+                } catch (IllegalArgumentException ignored) {}
+            }
             @JavascriptInterface public void request(int id,String path,String method,String body) {
                 if (!path.startsWith("/api/")) return;
                 pool.execute(() -> {
@@ -234,6 +249,7 @@ public class Tablet extends Activity {
             }
         },"Fotokronika");
         setContentView(view);
+        view.requestFocus();
         view.loadUrl(ORIGIN+"/");
         deck.check();
     }

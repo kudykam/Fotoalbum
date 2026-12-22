@@ -52,3 +52,6 @@
   .y-resume{flex-wrap:wrap;gap:8px}
   .y-head{gap:12px}
 }
+/* vybraná dlaždice při ovládání Stream Deckem (roky, alba) – vždy viditelná, i když stránka nemá fokus */
+.pick-cur{outline:5px solid var(--accent);outline-offset:3px;box-shadow:0 0 0 5px var(--accent)}
+.y-resume.pick-cur{outline:none;box-shadow:none;background:#a8e6a8;color:#0b3d0b}

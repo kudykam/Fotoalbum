@@ -106,8 +106,14 @@ function pickNeighbour(dir) {
 }
 function pickMove(dir) {
   const el = pickNeighbour(dir);
-  if (el) { el.focus({preventScroll:true}); el.scrollIntoView({block:"nearest"}); }
+  if (el) {
+    // zvýraznění nezávisí na :focus – ve WebView tabletu stránka nemusí mít fokus (ovládání jen Stream Deckem)
+    document.querySelectorAll(".pick-cur").forEach(x => x.classList.remove("pick-cur"));
+    el.classList.add("pick-cur");
+    el.focus({preventScroll:true}); el.scrollIntoView({block:"nearest"});
+  }
 }
+if (typeof document !== "undefined") document.addEventListener("pointerdown", () => document.querySelectorAll(".pick-cur").forEach(x => x.classList.remove("pick-cur")), true);
 function pickOpen() { (pickCurrent() || pickItems()[0])?.click(); }
 /** Další stránka z horního menu (Popisovat fotky ⇄ Prohlížet alba …), přepíná dokola. */
 function nextTab() {
