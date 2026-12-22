@@ -143,3 +143,58 @@ function tabletKey(i) { tabletKeys()[i]?.[1](); }
 if (window.Fotokronika) {
   setInterval(() => Fotokronika.labels(tabletKeys().map(k => k?.[0].replaceAll("|"," ") || "").join("|")),350);
 }
+
+/* Přiblížení jen samotné fotky: dva prsty = zoom, jeden prst po přiblížení = posun, dvojité klepnutí = původní velikost.
+   Celá stránka se nezvětšuje (viewport + touch-action). */
+(function photoZoom() {
+  if (typeof $ !== "function" || typeof document === "undefined") return;
+  const st = $("stage"); if (!st) return;
+  const pts = new Map(); let base = null, tapAt = 0, tapX = 0, tapY = 0, moved = false;
+  const centre = () => { const r = st.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+  const list = () => [...pts.values()];
+  function rebase() {
+    const a = list(); if (!a.length) { base = null; return; }
+    const mx = a.reduce((s, p) => s + p.x, 0) / a.length, my = a.reduce((s, p) => s + p.y, 0) / a.length;
+    const d = a.length > 1 ? Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) : 0;
+    const c = centre();
+    base = { d, mx, my, s: Z.s, x: Z.x, y: Z.y, px: (mx - c.x - Z.x) / Z.s, py: (my - c.y - Z.y) / Z.s };
+  }
+  function limit() {
+    if (Z.s <= 1.02) { Z.s = 1; Z.x = Z.y = 0; return; }
+    Z.s = Math.min(Z.s, 6);
+    const mx = st.clientWidth * (Z.s - 1) / 2, my = st.clientHeight * (Z.s - 1) / 2;
+    Z.x = Math.max(-mx, Math.min(mx, Z.x)); Z.y = Math.max(-my, Math.min(my, Z.y));
+  }
+  function draw() { st.classList.toggle("zoomed", Z.s > 1); fitImage(); }
+  st.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse" || e.target.closest("button") || !S.cur) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) { moved = false; tapX = e.clientX; tapY = e.clientY; }
+    else moved = true;
+    st.classList.add("zooming"); rebase();
+  });
+  st.addEventListener("pointermove", e => {
+    const p = pts.get(e.pointerId); if (!p || !base) return;
+    p.x = e.clientX; p.y = e.clientY;
+    if (Math.hypot(p.x - tapX, p.y - tapY) > 12) moved = true;
+    const a = list(), c = centre();
+    const mx = a.reduce((s, q) => s + q.x, 0) / a.length, my = a.reduce((s, q) => s + q.y, 0) / a.length;
+    if (a.length > 1 && base.d > 10) {
+      Z.s = Math.max(1, base.s * Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) / base.d);
+      Z.x = mx - c.x - Z.s * base.px; Z.y = my - c.y - Z.s * base.py;
+    } else if (Z.s > 1) { Z.x = base.x + mx - base.mx; Z.y = base.y + my - base.my; }
+    else return;
+    limit(); draw();
+  });
+  function up(e) {
+    if (!pts.delete(e.pointerId)) return;
+    if (e.type === "pointerup" && !pts.size && !moved) { // klepnutí; druhé v krátké době = zpět na původní velikost
+      const now = Date.now();
+      if (now - tapAt < 350 && Z.s > 1) { Z.s = 1; Z.x = Z.y = 0; st.classList.remove("zooming"); draw(); tapAt = 0; return; }
+      tapAt = now;
+    }
+    if (!pts.size) st.classList.remove("zooming");
+    limit(); draw(); rebase();
+  }
+  st.addEventListener("pointerup", up); st.addEventListener("pointercancel", up);
+})();

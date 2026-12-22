@@ -173,4 +173,15 @@ public class CaptionSourceTests
         Assert.Equal("Starý popisek", r.Caption);
         Assert.Equal(PhotoStatus.Done, r.Status); // dřívější popisky nedostanou značku „jen ruční text“
     }
+
+    [Theory]
+    [InlineData("hrad Blarney, Cork, Irsko", true)]
+    [InlineData("Svatý Kopeček, Olomouc, Česko", true)]
+    [InlineData("Antalya, Turecko", true)]
+    [InlineData("interiér obytného pokoje, Česko", false)]
+    [InlineData("zahrada u rodinného domu", false)]
+    [InlineData("les v Česku", false)]
+    [InlineData("Jezero v Evropě", false)]
+    [InlineData("krajina", false)]
+    public void Obecna_mista_nejsou_poloha(string place, bool expected) => Assert.Equal(expected, AiService.IsSpecificPlace(place));
 }

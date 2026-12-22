@@ -240,11 +240,16 @@ public sealed class AiService
             new JsonObject { ["type"] = "text", ["text"] = $$"""
                 Kde byla tato fotografie pořízena? Pozorně si prohlédni stavby, krajinu, nápisy a rostliny.
                 {{hint.ToString().TrimEnd()}}
+                Místo uveď JEN tehdy, když je fotka pořízena na veřejně známém a zajímavém místě, které z obrazu skutečně poznáš
+                (památka, hrad, zámek, kostel, náměstí, vyhlídka, známá přírodní zajímavost, turistické město nebo letovisko).
+                NEUVÁDĚJ místo u interiérů (obývací pokoj, byt, kancelář), zahrad, domů a okolí domova, běžných ulic, polí, luk, lesů,
+                jezer, řek, hor a jiné krajiny bez jednoznačných znaků, ani obecné označení typu „les v Česku“ nebo „jezero v Evropě“.
+                Je-li ve slovníčku uvedena domácí oblast (např. „Domov: Olomouc a blízké okolí“), fotky z domova, zahrady a bližšího okolí
+                této oblasti bez zřetelné významné památky nech bez místa; významné památky v ní (hrady, poutní místa, známé stavby) uvést lze.
                 Odpověz jen JSON polem nejvýše tří nejpravděpodobnějších variant, od nejpravděpodobnější, ve tvaru
                 [{"misto":"konkrétní místo, obec nebo oblast, země","procent":85}]
                 Místo piš česky (např. „hrad Blarney, Cork, Irsko“). "procent" je tvoje poctivá jistota 0–100, součet variant nepřesáhne 100.
-                Když si nejsi jistý konkrétním místem, uveď jen oblast a zemi. Když to opravdu nejde poznat, odpověz [].
-                Žádný další text ani vysvětlování.
+                Když si nejsi jistý konkrétním místem, nebo je fotka neurčitá, odpověz []. Žádný další text ani vysvětlování.
                 """ },
             new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = "data:image/jpeg;base64," + Convert.ToBase64String(jpeg) } },
         };
@@ -258,14 +263,39 @@ public sealed class AiService
                 {
                     var place = (n?["misto"]?.GetValue<string>() ?? "").Trim().Trim('"', '„', '“', '.').Trim();
                     var pct = n?["procent"] is { } pv ? (int)Math.Round(pv.GetValue<double>()) : 0;
-                    if (place.Length is > 0 and <= 120 && !place.StartsWith("NEVÍM", StringComparison.OrdinalIgnoreCase))
+                    if (place.Length is > 0 and <= 120 && !place.StartsWith("NEVÍM", StringComparison.OrdinalIgnoreCase) && IsSpecificPlace(place))
                         list.Add((place, Math.Clamp(pct, 0, 100)));
                 }
         }
         catch { /* nečitelná odpověď = žádná varianta */ }
-        list = list.OrderByDescending(x => x.Item2).Take(3).ToList();
+        list = list.Where(x => x.Item2 >= MinPlaceVariantPercent).OrderByDescending(x => x.Item2).Take(3).ToList();
+        if (list.Count > 0 && list[0].Item2 < MinPlacePercent) list.Clear(); // slabý odhad je zbytečný: nic se nenabízí
         if (list.Count > 0 && list[0].Item2 >= 85) list = list.Take(1).ToList(); // jistá odpověď: jen jedna
         return (list, cost);
+    }
+
+    /// <summary>Nejlepší odhad polohy pod touto jistotou (%) se nenabízí vůbec (jedna varianta s 30 % je zbytečná).</summary>
+    public const int MinPlacePercent = 50;
+    /// <summary>Další varianty pod touto jistotou (%) se z nabídky vynechají.</summary>
+    public const int MinPlaceVariantPercent = 20;
+
+    /// <summary>Obecná místa („interiér obytného pokoje v Česku“, „les v Česku“, „jezero v Evropě“) nejsou použitelná poloha.</summary>
+    public static bool IsSpecificPlace(string place)
+    {
+        var p = RemoveDiacritics(place).ToLowerInvariant();
+        string[] generic = { "interier", "obytn", "pokoj", "kuchyn", "loznic", "koupeln", "zahrad", "dvorek", "domov", "rodinny dum", "rodinn", "bytu", "byt,",
+                             "kancelar", "neurcen", "nelze", "nejde", "obecn", "bez konkretn" };
+        if (generic.Any(g => p.Contains(g))) return false;
+        // „les v Česku“, „jezero v Evropě“, „krajina v Německu“: obecný útvar bez jména
+        return !System.Text.RegularExpressions.Regex.IsMatch(p,
+            @"^(les|lesy|jezero|rybnik|reka|potok|louka|pole|hory|hora|krajina|priroda|pla[sz]|more|ulice|mesto|vesnice|dum|domy|budova|park|cesta|silnice|nabrezi)\b(\s+(v|ve|u|na|pri|nad|pod)\s+\S+(\s+\S+)?)?$");
+    }
+    private static string RemoveDiacritics(string s)
+    {
+        var d = s.Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(d.Length);
+        foreach (var ch in d) if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch) != System.Globalization.UnicodeCategory.NonSpacingMark) sb.Append(ch);
+        return sb.ToString();
     }
 
     private static string ContextText(CaptionContext c)

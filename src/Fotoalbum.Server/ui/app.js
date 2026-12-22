@@ -651,6 +651,8 @@ async function showPhoto(p) {
   if (!p || p === S.cur) { renderAll(false); return; }
   const prev = S.cur;
   S.cur = p; S.saved = p.caption; S.fixText = "";
+  $("stRes").textContent = ""; // hlášení poslední akce patřilo předchozí fotce
+  Z.s = 1; Z.x = Z.y = 0; $("stage").classList.remove("zoomed"); // přiblížení platí jen pro jednu fotku
   if (prev) api("POST", "/api/photo/leave", { folder: S.folder, path: prev.path }).catch(() => {});
   api("POST", "/api/photo/position", { folder: S.folder, path: p.path }).catch(() => {});
   renderAll(true);
@@ -672,13 +674,18 @@ async function go(p) {
     draftClear();
     record({ t: "caption", path: from.path, before, after: { c: text, s: "manual" } });
     S.saving++; renderButtons();
-    saveCaption(from, text, "manual").then(() => { result("Popisek uložen"); if (S.view === "work") renderStrip(false); }).catch(e => { fail(e); if (!draftGet()) draftSave(from.path, text); }).finally(() => { S.saving--; renderButtons(); });
+    saveCaption(from, text, "manual").then(() => { result("Popisek uložen", 0, from.path); if (S.view === "work") renderStrip(false); }).catch(e => { fail(e); if (!draftGet()) draftSave(from.path, text); }).finally(() => { S.saving--; renderButtons(); });
   }
   await showPhoto(p);
   if (from) record({ t: "nav", from: from.path, to: p.path });
 }
 function neighbour(d) { const v = visible(), i = v.indexOf(S.cur); return v[i + d] || null; }
 function step(d) { const n = neighbour(d); if (n) go(n); }
+/** Šipka / klávesa „dál“: u nepopsané fotky ji označí „bez popisku“ (jako Stream Deck), jinak jen přejde. Miniatury a šipka zpět nic neoznačují. */
+function forward() {
+  if (S.view === "work" && neighbour(1) && noCaption() && !$("skip").disabled) { skipPhoto(); return; }
+  step(1);
+}
 function nextUndone() {
   const v = visible(), i = v.indexOf(S.cur);
   const n = v.slice(i + 1).find(p => p.status === "none") || v.find(p => p.status === "none");
@@ -762,6 +769,7 @@ function renderStrip(newPhoto) {
     b.firstChild.style.transform = ph.rotation ? `rotate(${ph.rotation}deg)` : "";
   }
   const all = S.photos.filter(x => x.status !== "del");
+  $("doneCount").textContent = all.length ? `${all.filter(handled).length}/${all.length}` : "";
   $("progress").innerHTML = p ? `<b>Fotka ${v.indexOf(p) + 1} z ${v.length}</b>vyřízeno ${all.filter(handled).length} z ${all.length}` : "";
   const folder = findNode(S.tree, S.folder);
   $("railFolder").textContent = folder?.name || "Všechny fotky";
@@ -860,13 +868,16 @@ function renderStage(newPhoto) {
     st.append(m); $("undel").onclick = () => setFlags({ markedDelete: false }, { markedDelete: true });
   }
 }
+/** Přiblížení samotné fotky (gesta řeší tablet.js): měřítko a posun od středu plochy. */
+const Z = { s: 1, x: 0, y: 0 };
 function fitImage() {
   const p = S.cur, img = $("photo"), st = $("stage"); if (!p || !img.naturalWidth) return;
   const odd = p.rotation % 180 !== 0, W = st.clientWidth - 16, H = st.clientHeight - 16; if (W <= 0 || H <= 0) return;
   const ar = odd ? img.naturalHeight / img.naturalWidth : img.naturalWidth / img.naturalHeight;
   let w = W, h = W / ar; if (h > H) { h = H; w = H * ar; }
   img.style.width = (odd ? h : w) + "px"; img.style.height = (odd ? w : h) + "px";
-  img.style.transform = p.rotation ? `rotate(${p.rotation}deg)` : "";
+  const rot = p.rotation ? `rotate(${p.rotation}deg)` : "";
+  img.style.transform = Z.s > 1 ? `translate(${Z.x}px,${Z.y}px) scale(${Z.s}) ${rot}` : rot;
 }
 
 function renderCaption(newPhoto) {
@@ -916,7 +927,8 @@ const USD_CZK = 23; // přibližný kurz; v databázi zůstávají dolary
 const fmtKc = usd => { const k = usd * USD_CZK; return (k < 0.01 ? "méně než 0,01" : k.toFixed(k < 1 ? 2 : 1).replace(".", ",")) + " Kč"; };
 function result(text, cost, path) {
   const t = new Date().toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" });
-  $("stRes").textContent = `${t} ${text}`;
+  // Výsledek patří jen k jedné fotce: když už je zobrazená jiná, nezobrazuje se (cena se přesto připíše).
+  if (!path || !S.cur || S.cur.path === path) $("stRes").textContent = `${t} ${text}`;
   if (cost > 0 && path) addPhotoCost(path, cost);
 }
 /** Cena AI se sčítá ke každé fotce (diktování, korektura, poloha…) a ukazuje vpravo nahoře nad fotkou. */
@@ -1550,7 +1562,7 @@ window.fotoalbum = {
 
 /* ---------- události ---------- */
 $("prev").onclick = $("pL").onclick = () => step(-1);
-$("next").onclick = $("pR").onclick = () => step(1);
+$("next").onclick = $("pR").onclick = forward;
 $("skip").onclick = skipPhoto;
 $("mic").onclick = toggleDictation;
 $("locate").onclick = () => locatePhoto(false);
@@ -1616,10 +1628,10 @@ document.addEventListener("keydown", e => {
   if (S.view !== "work") { readerKey(e); return; }
   if (e.key === "F2") { e.preventDefault(); if (!$("mic").disabled && S.ai && S.ai.hasKey) toggleDictation(); return; }
   if (e.key === "PageUp") { e.preventDefault(); step(-1); return; }
-  if (e.key === "PageDown") { e.preventDefault(); step(1); return; }
+  if (e.key === "PageDown") { e.preventDefault(); forward(); return; }
   if (/TEXTAREA|INPUT|SELECT/.test(e.target.tagName)) return;
   if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
-  else if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); forward(); }
   else if ((e.key === "b" || e.key === "B") && !$("skip").disabled) skipPhoto();
   else if (e.ctrlKey && (e.key === "z" || e.key === "Z")) { e.preventDefault(); if (!$("undo").disabled) undo(); }
   else if (e.ctrlKey && (e.key === "y" || e.key === "Y")) { e.preventDefault(); if (!$("redo").disabled) redo(); }

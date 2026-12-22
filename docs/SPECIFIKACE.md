@@ -378,6 +378,13 @@ Na přání uživatele: interaktivní průvodce „pro úplné začátečníky�
 - **Upřesnění 16. 12. 2026:** (1) Krok o procentech a palmě vysvítí **dlaždici, která obě značky skutečně má**; když taková není, vezme dlaždici s aspoň jednou z nich, a když žádná, doplní značky **jen na ukázku** na první dlaždici (s poznámkou v textu; po kroku zmizí). (2) Krok o pásu miniatur ukazuje **skutečné ikony** značek (✓, tužka, ✎, –, ✕) s popisem, ne jen jejich slovní popis.
 - **Klávesy:** Enter a → = Další, ← = Zpět, Esc = ukončit. Průvodce nic nemění na fotkách ani v nastavení; jediná skutečná akce je otevření složky při zkoušení.
 
+#### 2.19 Úpravy po testu na tabletu (22. 12. 2026)
+- **Stavový řádek (výsledek poslední akce vpravo)** patří vždy jen k jedné fotce: po přepnutí na jinou fotku se vymaže a výsledek akce, která doběhne až po přepnutí (např. „Popisek uložen“ u předchozí fotky), se už neukáže. Nic se neukládá.
+- **Poloha (úprava 2.16.9 a 2.16.4):** nabízí se jen u **veřejně známých a zajímavých míst**, která jdou z fotky skutečně poznat (památka, hrad, náměstí, vyhlídka, známé město či letovisko). Nenabízí se u interiérů, zahrad, domů a okolí domova, běžné krajiny (les, pole, jezero, řeka…) ani obecných údajů typu „les v Česku“. Fotky z **domácí oblasti** (správce ji napíše do slovníčku, např. „Domov: Olomouc a blízké okolí“) bez významné památky bez místa; významná místa v ní (hrad, poutní místo) se nabídnou. Zadání pro AI to říká a aplikace to navíc **hlídá sama**: obecné názvy zahodí a **nejlepší odhad pod 50 %** se nenabízí vůbec (jedna varianta s 30 % je zbytečná); další varianty pod 20 % se vynechají. Jistá poloha (85 % a víc) se vkládá jako dosud.
+- **Zoom na tabletu:** přiblížení dvěma prsty zvětšuje **jen fotku**, ne celou stránku (viewport bez uživatelského zoomu). Po přiblížení se fotka posouvá jedním prstem a **dvojité klepnutí** vrátí původní velikost. Přiblížení platí jen pro jednu fotku, po přepnutí se vrací.
+- **Šipky a klávesy „dál“ (Pracovna – PC i tablet):** šipka ▶ na fotce, klávesa → a PageDown se chovají jako tlačítko Další na Stream Decku: u **nepopsané** fotky ji označí „bez popisku“ a přejdou dál (jde vrátit Zpět), u popsané jen přejdou. Šipka ◀, klepnutí na miniaturu a posouvání či přejíždění pásu miniatur **nic neoznačují**, jen zobrazí fotku.
+- **Počítadlo na tabletu:** nahoře vedle cesty ke složce je velké **15/250** = vyřízené (popsané i „bez popisku“) / všechny fotky otevřené složky (fotky ke smazání se nepočítají).
+
 ### 2.8 Automatické aktualizace (schváleno 12. 11. 2026)
 - Zdroj: **GitHub Releases** repozitáře (veřejné, bez přihlášení). Nástroj **Velopack** (MIT): instalace do profilu uživatele bez práv správce, rozdílové aktualizace, kontrola celistvosti.
 - **Dva kanály:**
@@ -542,7 +549,7 @@ Samostatná klikací ukázka `streamdeck/navrh.html` slouží k posouzení vzhle
 
 - Android jako klient PC v domácí síti podle kap. 9. Společná alba, pozice, historie, popisování, korektura, hledání a čtení. Správa počítače, klíče, server, import z SD karty a vysypání označených fotek do koše zůstávají na PC.
 - Zachovat vzhled a názvy z PC, výběr podle roků, velké dotykové ovládání v obou orientacích. Hlavní akcí je diktování v češtině, ruční psaní je doplňkové. Nabídnout přepis v zařízení podle dostupnosti a stávající přepis přes PC.
-- Z čtení snadno spustit promítání přes PC na TV, listovat, přehrávat automaticky a zastavit. Volitelně připojit Stream Deck Mini dle 2.16 přímo k tabletu přes USB.
+- Z čtení snadno spustit promítání přes PC na TV, listovat, přehrávat automaticky a zastavit. Volitelně připojit Stream Deck Mini dle 2.16 přímo k tabletu přes USB (podporované USB ID 0FD9:0063, 0090 a od 22. 12. 2026 i 00B3 – Mini ve variantě, kterou má správce).
 - Cílový tablet je Chuwi HiPad s Androidem 8, 10,1″, 1920 × 1200, 3 GB RAM. Prohlížení na tabletu používá zmenšené snímky z PC. U starého WebView nabídnout aktualizaci.
 - Tablet má internet. Výchozí české diktování využívá přednostně službu Google v Androidu pro popisky, úvody i hledání. Offline přepis není potřeba. Při nedostupnosti Google lze využít systémovou službu nebo přepis přes PC. Zachovat ruční volbu přepisu přes PC a samostatnou korekturu AI.
 

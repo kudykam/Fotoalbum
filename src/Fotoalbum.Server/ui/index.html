@@ -2,7 +2,7 @@
 <html lang="cs">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Fotokronika</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
@@ -62,7 +62,7 @@
       <div class="splitter" id="folderGrip" role="separator" aria-label="Šířka složek" aria-orientation="vertical" aria-controls="folderPanel" tabindex="0"></div>
       <main id="years" hidden aria-label="Výběr fotek podle roku"></main>
       <main class="main" id="workspace">
-          <div class="crumbrow"><button id="chooseFolder" class="b small" hidden>← Vybrat složku</button><nav class="crumbs" id="crumbs" aria-label="Cesta ke složce" hidden></nav><span class="aimodels" id="aiModels" title="Modely AI, které se právě používají (změna v nastavení AI)"></span><span class="aicost" id="aiCost" title="Cena posledního dotazu na AI" hidden></span></div>
+          <div class="crumbrow"><button id="chooseFolder" class="b small" hidden>← Vybrat složku</button><nav class="crumbs" id="crumbs" aria-label="Cesta ke složce" hidden></nav><span class="donecount" id="doneCount" title="Vyřízené fotky ve složce: popsané i bez popisku / všechny"></span><span class="aimodels" id="aiModels" title="Modely AI, které se právě používají (změna v nastavení AI)"></span><span class="aicost" id="aiCost" title="Cena posledního dotazu na AI" hidden></span></div>
           <div class="stage" id="stage">
             <img id="photo" alt="">
             <div class="meta" id="meta"></div>

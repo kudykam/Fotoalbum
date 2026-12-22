@@ -1,6 +1,9 @@
 /* Dotyková varianta má vlastní mřížku nezávislou na šířkách panelů uložených na PC. */
 .tablet #closeBtn,.tablet #thumbGrip,.tablet #upd,.tablet #tourBtn,.tablet #railFolder,
 .tablet .rail .prog,.tablet .bar .brand,.tablet #aiCost{display:none!important}
+.tablet .app{touch-action:pan-x pan-y}
+.tablet #stage.zoomed{touch-action:none}
+.tablet .donecount{display:inline-block;flex:0 0 auto;font-size:26px;font-weight:800;padding:2px 14px;white-space:nowrap}
 .tablet button,.tablet label{touch-action:manipulation;min-height:48px}
 .tablet .app{height:100%;min-height:0}
 .tablet .content{display:grid;grid-template-rows:minmax(0,1fr)}
