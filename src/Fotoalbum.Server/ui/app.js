@@ -700,10 +700,19 @@ const railVisible = new Set(), railPending = new Map();
 const railLoadLimit = 4;
 
 function loadVisibleThumbnails() {
-  for (const button of railVisible) {
-    if (railPending.size >= railLoadLimit) break;
+  // nejdřív viditelné miniatury, pak na pozadí všechny ostatní od aktuální fotky směrem ven
+  const buttons = [...stripMap.keys()], idx = new Map(buttons.map((b, i) => [b, i]));
+  const ci = Math.max(0, buttons.findIndex(b => stripMap.get(b) === S.cur));
+  const order = [...railVisible, ...buttons.filter(b => !railVisible.has(b)).sort((a, b) => Math.abs(idx.get(a) - ci) - Math.abs(idx.get(b) - ci))];
+  for (const button of order) {
     const img = button.firstElementChild;
-    if (img.hasAttribute("src") || img.dataset.failed || railPending.has(button)) continue;
+    if (img.hasAttribute("src") || img.dataset.failed || railPending.has(button) || Date.now() < +(img.dataset.retry || 0)) continue;
+    if (railPending.size >= railLoadLimit) {
+      if (!railVisible.has(button)) break;
+      const victim = [...railPending.keys()].find(x => !railVisible.has(x));
+      if (!victim) break;
+      railPending.get(victim).abort(); railPending.delete(victim);
+    }
     const controller = new AbortController();
     railPending.set(button, controller);
     fetch(img.dataset.src, { signal: controller.signal }).then(response => {
@@ -716,7 +725,12 @@ function loadVisibleThumbnails() {
       img.addEventListener("error", () => URL.revokeObjectURL(url), { once: true });
       img.src = url;
     }).catch(() => {
-      if (!controller.signal.aborted) img.dataset.failed = "true";
+      if (controller.signal.aborted) return;
+      // krátké výpadky sítě nebo pomalý počítač: zkusit znovu, až po čtvrtém neúspěchu vzdát
+      const tries = +(img.dataset.tries || 0) + 1;
+      img.dataset.tries = tries;
+      if (tries >= 4) img.dataset.failed = "true";
+      else { img.dataset.retry = Date.now() + 2000 * tries; setTimeout(loadVisibleThumbnails, 2000 * tries + 50); }
     }).finally(() => {
       if (railPending.get(button) !== controller) return;
       railPending.delete(button);
@@ -744,10 +758,7 @@ function renderStrip(newPhoto) {
         if (entry.isIntersecting && entry.intersectionRatio >= 0.01) {
           railVisible.add(button);
         } else {
-          railVisible.delete(button);
-          railPending.get(button)?.abort();
-          railPending.delete(button);
-          delete button.firstElementChild.dataset.failed;
+          railVisible.delete(button); // už načítané pokračuje na pozadí
         }
       }
       loadVisibleThumbnails();
@@ -801,20 +812,46 @@ function thumbMenu(e, ph) {
   closeThumbMenu();
   if (!S.sel.has(ph.path)) { S.sel = new Set([ph.path]); S.anchor = ph.path; renderStrip(false); }
   const n = S.sel.size, m = document.createElement("div"); m.id = "thumbMenu"; m.className = "ctxmenu";
-  m.innerHTML = `<button data-a="reset" class="danger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Smazat vše vytvořené (${n} ${n === 1 ? "fotka" : n < 5 ? "fotky" : "fotek"})</button>`
+  const photos = [...S.sel].map(path => S.photos.find(x => x.path === path)).filter(Boolean);
+  const unmark = photos.length > 0 && photos.every(x => x.status === "del");
+  const trash = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+  // dvě jasné položky (2.21): všechna data fotky (popisek, název, poloha…) a označení fotky ke smazání (vratné, do koše až při zavření programu)
+  m.innerHTML = `<button data-a="reset" class="danger">${trash}Smazat všechna data ${n === 1 ? "fotky" : "u " + n + " fotek"}</button>`
+    + `<button data-a="del" class="danger">${trash}${unmark ? (n === 1 ? "Vrátit, nemazat fotku" : "Vrátit, nemazat " + n + " fotek") : (n === 1 ? "Smazat tuto fotku" : "Smazat " + n + " fotek")}</button>`
     + (n > 1 ? `<button data-a="clear">Zrušit výběr</button>` : "");
   document.body.append(m);
   m.style.left = Math.min(e.clientX, innerWidth - m.offsetWidth - 8) + "px"; m.style.top = Math.min(e.clientY, innerHeight - m.offsetHeight - 8) + "px";
-  m.onclick = ev => { const b = ev.target.closest("button"); if (!b) return; closeThumbMenu(); if (b.dataset.a === "reset") resetSelected(); else { S.sel = new Set(); renderStrip(false); } };
+  m.onclick = ev => {
+    const b = ev.target.closest("button"); if (!b) return; closeThumbMenu();
+    if (b.dataset.a === "reset") resetSelected(); else if (b.dataset.a === "del") markSelectedDelete(!unmark); else { S.sel = new Set(); renderStrip(false); }
+  };
   setTimeout(() => document.addEventListener("pointerdown", function h(ev) { if (!ev.target.closest("#thumbMenu")) closeThumbMenu(); document.removeEventListener("pointerdown", h); }), 0);
+}
+/** Označí vybrané fotky ke smazání (nebo označení vrátí). Nic se nemaže hned: do koše Windows jdou až při zavření programu po potvrzení. */
+async function markSelectedDelete(mark) {
+  const paths = [...S.sel].filter(path => { const x = S.photos.find(q => q.path === path); return x && (x.status === "del") !== mark; });
+  if (!paths.length || S.busy || folderMetadataLoading) return;
+  await run(async () => {
+    await commit();
+    for (const path of paths) {
+      const d = await api("POST", "/api/photo/flags", { path, markedDelete: mark });
+      const ph = S.photos.find(x => x.path === path); if (ph) Object.assign(ph, d);
+      if (S.cur && S.cur.path === path) Object.assign(S.cur, d);
+    }
+    S.sel = new Set();
+    renderAll(false);
+    const n = paths.length, word = n === 1 ? "fotka" : n < 5 ? "fotky" : "fotek";
+    if (mark) toast(`${n} ${word} označeno ke smazání. Smaže se až při zavření programu, do koše Windows.`, { label: "Vrátit", fn: () => { S.sel = new Set(paths); markSelectedDelete(false); } }, 6000);
+    else toast(`Označení ke smazání vráceno (${n} ${word}).`, null, 4000);
+  });
 }
 function resetSelected() {
   const paths = [...S.sel]; if (!paths.length) return;
   const n = paths.length;
-  modal(`<h3>Smazat vše vytvořené?</h3>
-    <p>U ${n === 1 ? "vybrané fotky" : "<b>" + n + " vybraných fotek</b>"} se smaže <b>popisek, název, poloha a cena AI</b>, včetně zápisu v souboru. Samotné fotky zůstanou.</p>
+  modal(`<h3>Smazat všechna data fotky?</h3>
+    <p>U ${n === 1 ? "vybrané fotky" : "<b>" + n + " vybraných fotek</b>"} se smaže <b>popisek, název, poloha, cena AI a značky</b>, včetně zápisu v souboru. Samotné fotky zůstanou.</p>
     <p>Starý text popisku zůstane ještě v historii popisků.</p>
-    <div class="col"><button class="b danger" data-a="yes" data-k="Smazat vše">Ano, smazat</button><button class="b" data-a="no" data-k="Ponechat">Ne, ponechat</button></div>`,
+    <div class="col"><button class="b danger" data-a="yes" data-k="Smazat data">Ano, smazat</button><button class="b" data-a="no" data-k="Ponechat">Ne, ponechat</button></div>`,
     async a => {
       if (a !== "yes") return;
       await run(async () => {
@@ -822,7 +859,7 @@ function resetSelected() {
         for (const d of list) { const ph = S.photos.find(x => x.path === d.path); if (ph) { Object.assign(ph, d); ph.aiCost = 0; ph.placeKnown = false; } }
         if (S.cur && paths.includes(S.cur.path)) { S.saved = S.cur.caption; $("ta").value = S.saved; draftClear(); S.fixText = ""; }
         S.sel = new Set(); S.hist = []; S.hi = 0;
-        result(`Smazáno vše vytvořené u ${n} ${n === 1 ? "fotky" : "fotek"}`);
+        result(`Smazána všechna data u ${n} ${n === 1 ? "fotky" : "fotek"}`);
       });
     });
 }
@@ -845,7 +882,7 @@ function renderStage(newPhoto) {
   const p = cur(), st = $("stage"), img = $("photo");
   st.querySelectorAll(".delband,.empty").forEach(n => n.remove());
   const stEl = $("state");
-  const stInfo = p ? ({ done: ["done", "✓ Popsáno"], manual: ["manual", ICON_PENCIL + " Popisek už je"], draft: ["draft", "✎ Rozepsáno"], skip: ["skip", "– Bez popisku"], del: ["del", "✕ Ke smazání"] })[p.status] : null;
+  const stInfo = p ? ({ done: ["done", "✓ Popsáno"], manual: ["manual", ICON_PENCIL + " Ruční popis"], draft: ["draft", "✎ Rozepsáno"], skip: ["skip", "– Bez popisku"], del: ["del", "✕ Ke smazání"] })[p.status] : null;
   stEl.className = "state " + (stInfo ? stInfo[0] : ""); stEl.innerHTML = stInfo ? stInfo[1] : "";
   renderPlaceTag(p); renderCostTag(p);
   if (!p) {
@@ -892,7 +929,7 @@ function renderCaption(newPhoto) {
   const st = !p ? "none" : dirty ? (ta.value.trim() ? "edit" : "none") : p.status;
   const m = $("mode");
   m.className = "mode " + ({ done: "done", manual: "manual", edit: "draft", draft: "draft" }[st] || "");
-  m.textContent = { done: p && p.source === "ai" ? "Popisek (po korektuře)" : "Popisek", manual: "Jen ruční text", edit: "Píšete", draft: "Rozepsáno", skip: "Bez popisku", del: "Ke smazání" }[st] || "Prázdný popisek";
+  m.textContent = { done: "Popsáno", manual: "Ruční popis", edit: "Píšete", draft: "Rozepsáno", skip: "Bez popisku", del: "Ke smazání" }[st] || "Prázdný popisek";
   $("fix").hidden = !S.fixText; $("fixT").textContent = S.fixText || "";
   const rb = $("recbar");
   rb.hidden = !(R.on || R.pending);
@@ -907,6 +944,7 @@ function renderCaption(newPhoto) {
   if (S.showRaw) $("rawTxt").textContent = p.raw;
   $("cap").classList.toggle("rec", R.on);
   if (R.on) { m.className = "mode rec"; m.textContent = "● " + (R.mode === "fix" ? "Diktujete úpravu " : "Diktujete ") + fmtTime(performance.now() - R.started); }
+  m.hidden = !R.on; // stav popisku už ukazuje značka na fotce; nad polem zůstává jen údaj o diktování
   ta.placeholder = p && p.status === "skip" ? "Fotka je označená „bez popisku“. Když začnete psát, značka zmizí." : "Napište, co je na fotce.";
   if (S.host === "tablet" && p?.status !== "skip" && (tabletSpeech || S.ai?.hasKey))
     ta.placeholder = "Klepněte na Diktovat a řekněte, co je na fotce.";
@@ -1498,7 +1536,8 @@ function deckState() {
     Object.assign(st, pickState()); // výběr roku / alba: šipky, Otevřít, Zpět
   } else if (st.view === "work") {
     Object.assign(st, { prev: on("prev"), next: on("next"), undo: on("undo"), skip: on("skip"), ok: on("ok"),
-      okLast: !!S.cur && !neighbour(1), nocap: noCaption(), ai: deckAi(), busy: !!(S.busy || S.aiWorking), locate: on("locate"), locating: !!S.locating });
+      okLast: !!S.cur && !neighbour(1), nocap: noCaption(), ai: deckAi(), busy: !!(S.busy || S.aiWorking), locate: on("locate") && !$("locate").hidden, locating: !!S.locating,
+      folders: !!S.state?.simpleUi && !S.busy && !S.aiWorking && !R.on }); // levé spodní tlačítko = Výběr složek (2.20)
     st.mic = $("aiRow").hidden ? "none" : R.on ? "rec" : R.pending ? "wait" : on("mic") ? "ready" : "off";
     if (R.on) st.sec = Math.floor((performance.now() - R.started) / 1000);
   } else if (st.view === "read" && typeof B !== "undefined" && B.reader?.album.photos && !B.intro) {
@@ -1541,6 +1580,9 @@ function command(name) {
   // Diktovat na fotce, která už popisek má: nejdřív se zeptat (přepsat / upravit / ponechat)
   if (name === "mic" && S.view === "work" && !R.on && !$("mic").disabled && $("ta").value.trim() && !$("aiRow").hidden) { dictateAsk(); return; }
   if (name === "skip" && S.view === "work" && deckAiOn()) { if (!$("ai").disabled) $("ai").click(); return; }
+  // fotka bez textu: prostřední spodní tlačítko = Určit polohu (2.20); levé spodní = Výběr složek
+  if (name === "skip" && S.view === "work") { if (!$("locate").hidden && !$("locate").disabled) locatePhoto(false); return; }
+  if (name === "undo" && S.view === "work") { if (S.state?.simpleUi) backToYears().catch(fail); return; }
   if (S.view !== "work") {
     // Čtení: jen listování
     if (typeof B !== "undefined" && B.reader?.album.photos && !B.intro && (name === "prev" || name === "next")) readerStep(name === "prev" ? -1 : 1);

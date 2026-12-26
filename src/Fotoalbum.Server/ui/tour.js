@@ -21,6 +21,8 @@ const TOUR_ICON = {
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/>', skip: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
   ok: '<path d="M5 12l5 5 9-10"/>', pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/>', redo: '<path d="M20 12a8 8 0 11-2.3-5.7M20 4v5h-5"/>',
   keep: '<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
+  pin: '<path d="M12 21c-5-5-7-8-7-11a7 7 0 0114 0c0 3-2 6-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  back: '<path d="M19 8H5M9 4L5 8l4 4M19 8v10"/>',
 };
 const UNUSED = ["off", "", "", "V tomto okně se toto tlačítko nepoužívá."];
 const FREE = ["blank", "", "", "Toto tlačítko je zatím volné a nic nedělá."];
@@ -30,8 +32,8 @@ const TOUR_DECKS = {
     ["plain", "prev", "Předchozí", "Ukáže předchozí fotku."],
     ["mic", "mic", "Diktovat", "Začne nahrávat – tlačítko zčervená a ukazuje čas. Mluvte. Dalším stiskem nahrávání zastavíte a text se objeví v poli. Když už fotka popisek má, program se zeptá: přepsat, upravit, nebo ponechat."],
     ["plain", "next", "Další", "Uloží popisek a ukáže další fotku. Když fotka nemá žádný popisek, je tlačítko modré „Další bez popisku“ – fotka se označí, že popisek nepotřebuje."],
-    FREE,
-    ["skip", "skip", "Bez popisku", "U prázdné fotky: popisek není potřeba, jde se na další fotku. Když už fotka text má, tlačítko se změní na zelenou Korekturu – ta opraví chyby v textu."],
+    ["blue2", "back", "Výběr složek", "Vrátí vás k výběru roků a složek. Rozepsaný popisek se uloží."],
+    ["ok", "pin", "Určit polohu", "U prázdné fotky: zjistí, kde byla vyfocena, a zapíše to do názvu fotky – hodí se, když nechcete psát žádný text. Jakmile fotka text má, poloha se zjistí sama a tlačítko se změní na zelenou Korekturu – ta opraví chyby v textu."],
     FREE,
   ],
   pick: [
@@ -51,7 +53,7 @@ const TOUR_DECKS = {
 };
 /** Co v tu chvíli ukazuje skutečný Stream Deck (stejné rozložení jako obrázek v průvodci). */
 const TOUR_DECK_STATE = {
-  work: { open: true, view: "work", prev: true, next: true, undo: false, skip: true, ok: false, okLast: false, nocap: false, ai: null, busy: false, locate: false, locating: false, mic: "ready" },
+  work: { open: true, view: "work", prev: true, next: true, undo: false, skip: true, ok: false, okLast: false, nocap: false, ai: null, busy: false, locate: true, locating: false, folders: true, mic: "ready" },
   pick: { open: true, view: "pick", left: true, up: true, right: true, down: true, back: true, tab: "", tabKey: "", page: "workView" },
   dialog: { open: true, view: "dialog", opts: [{ t: "Přepsat", k: "", i: "redo", c: "amber" }, { t: "Upravit", k: "solid", i: "pen", c: "blue" }, { t: "Ponechat", k: "", i: "keep", c: "grey" }] },
 };
@@ -99,9 +101,8 @@ const TOUR_STEPS = [
   { part: 2, target: "#rail", when: tourPhotoOpen, title: "Všechny fotky ze složky",
     text: () => "Vpravo jsou malé náhledy. Klepnutím fotku otevřete. Značka v rohu náhledu říká, jak je fotka na tom:" +
       '<ul class="tour-legend">' +
-      '<li><span class="badge done tour-ico">✓</span> hotovo, popisek je napsaný</li>' +
-      '<li><span class="badge manual tour-ico">' + ICON_PENCIL + '</span> popisek už je (psaný ručně)</li>' +
-      '<li><span class="badge draft tour-ico">✎</span> rozepsáno</li>' +
+      '<li><span class="badge done tour-ico">✓</span> hotovo, popisek je napsaný a opravený korekturou</li>' +
+      '<li><span class="badge manual tour-ico">' + ICON_PENCIL + '</span> ruční popis (psaný ručně)</li>' +
       '<li><span class="badge skip tour-ico">–</span> bez popisku (nepotřebuje ho)</li>' +
       '<li><span class="badge del tour-ico">✕</span> ke smazání</li></ul>' },
   { part: 2, target: "#cap .cap-body", when: tourPhotoOpen, title: "Popisek",

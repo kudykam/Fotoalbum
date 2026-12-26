@@ -174,6 +174,8 @@ body.resizing{user-select:none;cursor:col-resize}
 .stage{position:relative;min-height:200px;background:var(--stage);border-radius:10px;display:grid;place-items:center;overflow:hidden}
 .stage img{display:block;transition:transform .3s ease;max-width:none}
 .stage.zooming img{transition:none}
+.stage.zoomed{cursor:grab}
+.stage.dragging{cursor:grabbing}
 .meta{position:absolute;left:12px;top:12px;display:flex;gap:8px;flex-wrap:wrap;max-width:calc(100% - 24px)}
 .chip{background:rgba(10,14,12,.72);color:#f2f5f3;border-radius:99px;padding:4px 11px;font-size:14px;font-variant-numeric:tabular-nums}
 .chip.title{font-weight:700;font-size:15px;max-width:60ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -328,7 +330,11 @@ kbd{font-family:var(--ui);font-size:13px;border:1px solid var(--line);border-bot
 .reader:fullscreen .reader-page{flex:1}
 .reader-tools label{white-space:nowrap}
 .reader-status{color:var(--muted)}
-.reader-nav{display:flex;gap:12px;justify-content:space-between;margin-top:12px}
+.reader-nav{display:flex;gap:12px;justify-content:space-between;align-items:center;margin-top:12px}
+.reader-mid{display:flex;align-items:center;gap:14px;min-width:0}
+.reader .b.play{width:64px;height:56px;padding:0;display:grid;place-items:center;flex:none}
+.reader .b.play svg{width:30px;height:30px}
+.reader .b.play.playing{background:var(--accent);color:var(--accent-ink,#fff);border-color:var(--accent)}
 @media(max-width:900px){.reader-page{grid-template-columns:1fr}.reader-image img{max-height:55vh}}
 
 /* otevřené album ve čtení: celé okno programu, bez záhlaví a stromu složek */

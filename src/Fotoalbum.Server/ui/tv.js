@@ -10,7 +10,7 @@ function stopTv() {
   clearInterval(tv.heartbeat);
   if (id && S.host === "tablet" && B.autoplay) {
     stopAutoplay();
-    if ($("autoPlay")) { $("autoPlay").textContent = "Přehrávat samo"; $("autoPlay").classList.remove("playing"); }
+    if ($("autoPlay")) { $("autoPlay").innerHTML = playIcon(); $("autoPlay").classList.remove("playing"); $("autoPlay").title = $("autoPlay").ariaLabel = "Přehrávat samo"; }
   }
   if (id) api("POST", "/api/tv/session", { id, stop: true }, true).catch(() => {});
   if ($("tvButton")) $("tvButton").textContent = "Pustit na TV";
@@ -60,14 +60,7 @@ function composeSlide(img, angle, caption, heading) {
   c.drawImage(img, -w / 2, -h / 2);
   c.restore();
   c.textAlign = "center";
-  c.font = "36px Segoe UI, sans-serif";
-  if (heading) {
-    const width = Math.min(1700, c.measureText(heading).width + 60);
-    c.fillStyle = "rgba(0,0,0,.68)";
-    c.fillRect(960 - width / 2, 36, width, 64);
-    c.fillStyle = "white";
-    c.fillText(heading, 960, 80, 1640);
-  }
+  c.fillStyle = "white"; // datum se do snímku nekreslí (2.22), jen popisek
   if (caption) {
     c.font = "48px Georgia, serif";
     const lines = [];

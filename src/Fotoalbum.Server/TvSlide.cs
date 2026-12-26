@@ -3,7 +3,7 @@ using SkiaSharp;
 
 namespace Fotoalbum.Server;
 
-/// <summary>Snímek 1920×1080 pro televizi: fotka, nahoře datum, dole popisek (stejný vzhled jako „Pustit na televizi“).</summary>
+/// <summary>Snímek 1920×1080 pro televizi: fotka a dole popisek (stejný vzhled jako „Pustit na televizi“). Datum se do snímku nekreslí (2.22); parametr <paramref name="heading"/> se nepoužívá.</summary>
 internal static class TvSlide
 {
     public const int Width = 1920, Height = 1080;
@@ -26,14 +26,6 @@ internal static class TvSlide
         c.Restore();
 
         using var white = new SKPaint { Color = SKColors.White, IsAntialias = true };
-        if (!string.IsNullOrWhiteSpace(heading))
-        {
-            using var font = new SKFont(SKTypeface.FromFamilyName("Segoe UI") ?? SKTypeface.Default, 36);
-            var w = Math.Min(1700f, font.MeasureText(heading) + 60);
-            using var back = new SKPaint { Color = new SKColor(0, 0, 0, 174) };
-            c.DrawRect(Width / 2f - w / 2, 36, w, 64, back);
-            c.DrawText(heading, Width / 2f, 80, SKTextAlign.Center, font, white);
-        }
         if (!string.IsNullOrWhiteSpace(caption))
         {
             using var font = new SKFont(SKTypeface.FromFamilyName("Georgia") ?? SKTypeface.Default, 48);

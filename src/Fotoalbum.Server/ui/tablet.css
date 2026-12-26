@@ -40,6 +40,7 @@
 .tablet .reader-tools .b{min-height:50px}
 .tablet #tvButton{background:var(--accent);color:var(--accent-ink);font-size:19px;padding-inline:18px}
 .tablet .reader-nav .b{min-width:135px}
+.tablet .reader-nav .b.play{min-width:0;width:72px}
 .tablet .reader-status{font-size:17px}
 .tablet .reader-nav{align-items:center}
 .tablet .dlg{max-height:90vh;overflow:auto}
@@ -66,3 +67,17 @@
   .tablet #mic{min-height:55px}
   .tablet #status{display:none}
 }
+
+/* Jemnější podbarvení stránek na tabletu (2.22): Popisovat fotky zelená, Prohlížet alba fialová – méně sytě než na PC. */
+body.tablet[data-page="work"]{--page:#e3eee7;--win:#f3f8f5;--side:#e7f0ea;--line:#cddcd2}
+body.tablet[data-page="reading"]{--page:#e8e4f2;--win:#f6f4fa;--side:#ece8f4;--line:#d4cde5;--accent:#6a55a0;--accent-soft:#e7e1f4}
+body.tablet #readingView{--tab:#6a55a0}
+body.tablet #workView{--tab:#3a7456}
+@media (prefers-color-scheme: dark){
+  body.tablet[data-page="work"]{--page:#101a15;--win:#17211c;--side:#131c17;--line:#2d4538}
+  body.tablet[data-page="reading"]{--page:#161320;--win:#1d1a29;--side:#191623;--surface:#26222f;--line:#3d3659;--accent:#b8a3e6;--accent-soft:#2f2842}
+}
+
+/* tah prstem listuje, dva prsty přibližují: prohlížeč nesmí vodorovný tah vzít sobě */
+.tablet #stage{touch-action:none}
+.tablet .reader-photo-fit,.tablet .reader-image{touch-action:none;transform-origin:center}

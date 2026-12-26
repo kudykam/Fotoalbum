@@ -68,8 +68,8 @@ function key({ style, symbol, label, big, center }) {
     `<rect width="144" height="144" fill="#000"/><rect x="6" y="6" width="132" height="132" rx="18" fill="${st.bg}"/>${border}${body}</svg>`;
 }
 
-/** Levé a pravé spodní tlačítko je zatím prázdné (mimo okna s volbami). */
-const BLANK = new Set(["undo", "ok"]);
+/** Pravé spodní tlačítko je prázdné (mimo okna s volbami a výběr roku); levé spodní je ve Pracovně Výběr složek. */
+const BLANK = new Set(["ok"]);
 const SLOT = { prev: 0, mic: 1, next: 2, undo: 3, skip: 4, ok: 5 };
 /** Text volby v okně rozdělí na řádky po nejvýš 10 znacích (nejvýš 3 řádky). */
 function wrap(t) {
@@ -112,12 +112,16 @@ function look(action, s) {
     case "next":
       if (work && s.nocap && s.skip) return { style: "blue", symbol: "next", label: s.okLast ? "Bez popisku" : "Další\nbez popisku" };
       return { style: enabled("next") && (work || read || !live) ? "plain" : "off", symbol: "next", label: "Další" };
-    case "undo": return { style: !live || (work && s.undo) ? "plain" : "off", symbol: "undo", label: "Zpět" };
+    case "undo": // ve Pracovně Výběr složek (2.20); jinde (Čtení) prázdné
+      if (work) return { style: s.folders ? "blue2" : "off", symbol: "back", label: "Výběr\nsložek" };
+      return { style: "blank", label: "" };
     case "skip":
       if (work && s.ai) return s.ai.t === "Upravuji…" ? { style: "wait", big: "Upravuji…", label: "" }
         : s.ai.done ? { style: "corrDone", symbol: "ok", label: "Korektura\nhotová" }
         : { style: s.ai.on ? "corr" : "off", symbol: "ai", label: s.ai.t.replace(/ /, "\n") };
-      return { style: !live || (work && s.skip) ? "skip" : "off", symbol: "skip", label: "Bez\npopisku" };
+      // fotka bez textu: Určit polohu (poloha se jinak zjistí sama, jakmile se začne diktovat)
+      if (work && s.locating) return { style: "wait", big: "Hledám…", label: "" };
+      return { style: !live || (work && s.locate) ? "ok" : "off", symbol: "pin", label: "Určit\npolohu" };
     case "ok": // pravé spodní tlačítko = Zjistit polohu
       if (work && s.locating) return { style: "wait", big: "Hledám…", label: "" };
       return { style: !live || (work && s.locate) ? "ok" : "off", symbol: "pin", label: "Zjistit\npolohu" };

@@ -12,7 +12,6 @@
 }
 .simple .view-tabs button[aria-current]{background:var(--tab,var(--accent));border-color:var(--tab,var(--accent));color:var(--tab-ink,var(--accent-ink));min-height:54px}
 .simple .okbtn:not(.nocap),.simple #readerNext,
-.simple #autoPlay.playing{background:var(--accent);color:var(--accent-ink)}
 .simple .node,.simple .tree-expand,.simple .seg button,.simple .bar .b,
 .simple .b.small,.simple .gear,.simple .close,.simple .search input{
   min-height:46px;font-size:17px
@@ -32,6 +31,7 @@
 .simple .album-card strong{font-size:22px}
 .simple .album-card{gap:10px;padding-bottom:16px}
 .simple .reader-nav .b{min-width:175px;font-size:21px;min-height:56px}
+.simple .reader-nav .b.play{min-width:0;width:72px}
 .simple .reader-status{font-size:20px;color:var(--ink)}
 .simple #tvButton{border:2px solid var(--accent);color:var(--accent)}
 .simple .reader-tools{gap:8px}

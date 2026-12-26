@@ -429,6 +429,9 @@ function readerStep(delta, wrap = false) {
   B.reader.photoPath = photos[index]?.path ?? null;
   renderReader();
 }
+/** Ikona Přehrát ▶ / Pozastavit ⏸ mezi šipkami Předchozí a Další (2.22). */
+const playIcon = () => '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' + (B.autoplay ? '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>' : '<path d="M8 5l11 7-11 7z"/>') + '</svg>';
+const playAttrs = () => { const t = B.autoplay ? "Pozastavit přehrávání" : "Přehrávat samo"; return `title="${t}" aria-label="${t}"`; };
 function stopAutoplay() { clearInterval(B.autoplay); B.autoplay = null; }
 function closeReader() {
   stopTv();
@@ -506,7 +509,6 @@ function renderReader() {
     <button class="b small" id="tvButton">${tv.active ? "Ukončit promítání" : "Pustit na TV"}</button>
     ${photo ? "" : '<label>Vzhled <select id="readerLayout"><option value="book">Kniha</option><option value="overlay">Fotka přes celou plochu</option></select></label>'}
     <label class="toggle"><input id="captionOnly" type="checkbox" ${album.photos.some(p => p.caption.trim()) ? "" : "disabled"} ${B.captioned ? "checked" : ""}> Jen fotky s popiskem</label>
-    <button class="b small${B.autoplay ? " playing" : ""}" id="autoPlay" ${photos.length ? "" : "disabled"}>${B.autoplay ? "Zastavit přehrávání" : "Přehrávat samo"}</button>
     <button class="b small" id="fullScreen">${fullScreen ? "Ukončit celou obrazovku" : "Celá obrazovka"}</button>
     ${photo && caption ? `<button class="b small" id="toggleCaption">${B.captionVisible ? "Skrýt popisek" : "Ukázat popisek"}</button>` : ""}
     ${!photo || (!album.intro?.trim() && photo === photos[0]) ? '<button class="b small" id="editIntro">' + (photo ? "Přidat úvod" : "Upravit úvod alba") + '</button>' : ""}
@@ -523,7 +525,8 @@ function renderReader() {
   </div>`}
   ${fullScreen ? '<button class="b small exit-screen" id="exitScreen">Zpět z celé obrazovky</button>' : ""}
   <div class="reader-nav"><button class="b" id="readerPrev" ${canGoBack ? "" : "disabled"}>← Předchozí</button>
-    <span class="reader-status">${esc(!photo && !photos.length ? "Žádné fotky se zvoleným filtrem." : [sub, photo && fmtDate(photo.date), position].filter(Boolean).join(" · "))}</span>
+    <div class="reader-mid"><button class="b play${B.autoplay ? " playing" : ""}" id="autoPlay" ${photos.length ? "" : "disabled"} ${playAttrs()}>${playIcon()}</button>
+    <span class="reader-status">${esc(!photo && !photos.length ? "Žádné fotky se zvoleným filtrem." : [sub, photo && fmtDate(photo.date), position].filter(Boolean).join(" · "))}</span></div>
     <button class="b" id="readerNext" ${photos.length && photo !== photos.at(-1) ? "" : "disabled"}>Další →</button></div>`;
   fitReaderPhoto(reader);
   $("tvButton").onclick = () => tv.active ? stopTv() : chooseTv();

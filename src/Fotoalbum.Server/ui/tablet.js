@@ -147,7 +147,7 @@ if (window.Fotokronika && Fotokronika.image) setInterval(tabletDeckDraw,350);
 (function photoZoom() {
   if (typeof $ !== "function" || typeof document === "undefined") return;
   const st = $("stage"); if (!st) return;
-  const pts = new Map(); let base = null, tapAt = 0, tapX = 0, tapY = 0, moved = false;
+  const pts = new Map(); let base = null, tapAt = 0, tapX = 0, tapY = 0, tapT = 0, moved = false, multi = false;
   const centre = () => { const r = st.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
   const list = () => [...pts.values()];
   function rebase() {
@@ -167,8 +167,8 @@ if (window.Fotokronika && Fotokronika.image) setInterval(tabletDeckDraw,350);
   st.addEventListener("pointerdown", e => {
     if (e.pointerType === "mouse" || e.target.closest("button") || !S.cur) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pts.size === 1) { moved = false; tapX = e.clientX; tapY = e.clientY; }
-    else moved = true;
+    if (pts.size === 1) { moved = false; multi = false; tapX = e.clientX; tapY = e.clientY; tapT = Date.now(); }
+    else { moved = true; multi = true; }
     st.classList.add("zooming"); rebase();
   });
   st.addEventListener("pointermove", e => {
@@ -192,7 +192,95 @@ if (window.Fotokronika && Fotokronika.image) setInterval(tabletDeckDraw,350);
       tapAt = now;
     }
     if (!pts.size) st.classList.remove("zooming");
+    const dx = e.clientX - tapX, dy = e.clientY - tapY;
+    const swipe = e.type === "pointerup" && !pts.size && !multi && Z.s <= 1.02 && Date.now() - tapT < 900
+      && Math.abs(dx) > 70 && Math.abs(dx) > 1.5 * Math.abs(dy);
     limit(); draw(); rebase();
+    if (swipe) { if (dx < 0) forward(); else step(-1); } // doleva = stejně jako tlačítko Další (fotku bez popisku označí „bez popisku“), doprava = předchozí
   }
   st.addEventListener("pointerup", up); st.addEventListener("pointercancel", up);
+
+  /* Myš (Windows, specifikace 2.20): kolečko přibližuje k místu kurzoru, tažení posouvá, dvojklik / Ctrl+0 vrátí původní velikost. */
+  let wheelT = 0, drag = null;
+  const reset = () => { Z.s = 1; Z.x = Z.y = 0; draw(); };
+  st.addEventListener("wheel", e => {
+    if (!S.cur || e.target.closest("button")) return;
+    e.preventDefault();
+    const c = centre(), ns = Math.max(1, Math.min(6, Z.s * (e.deltaY < 0 ? 1.2 : 1 / 1.2)));
+    const px = (e.clientX - c.x - Z.x) / Z.s, py = (e.clientY - c.y - Z.y) / Z.s;
+    Z.s = ns; Z.x = e.clientX - c.x - ns * px; Z.y = e.clientY - c.y - ns * py;
+    st.classList.add("zooming"); clearTimeout(wheelT); wheelT = setTimeout(() => st.classList.remove("zooming"), 150);
+    limit(); draw();
+  }, { passive: false });
+  st.addEventListener("pointerdown", e => {
+    if (e.pointerType !== "mouse" || e.button !== 0 || Z.s <= 1 || e.target.closest("button")) return;
+    drag = { id: e.pointerId, mx: e.clientX, my: e.clientY, x: Z.x, y: Z.y };
+    st.setPointerCapture(e.pointerId); st.classList.add("zooming", "dragging"); e.preventDefault();
+  });
+  st.addEventListener("pointermove", e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    Z.x = drag.x + e.clientX - drag.mx; Z.y = drag.y + e.clientY - drag.my; limit(); draw();
+  });
+  const dragEnd = e => { if (drag && e.pointerId === drag.id) { drag = null; st.classList.remove("zooming", "dragging"); } };
+  st.addEventListener("pointerup", dragEnd); st.addEventListener("pointercancel", dragEnd);
+  st.addEventListener("dblclick", e => { if (e.target.closest("button") || Z.s <= 1) return; reset(); });
+  document.addEventListener("keydown", e => {
+    if (e.ctrlKey && (e.key === "0" || e.code === "Numpad0") && Z.s > 1 && !$("modalHost").innerHTML) { e.preventDefault(); reset(); }
+  });
+})();
+
+/* Čtení na tabletu: tah prstem vlevo / vpravo listuje fotkami, dva prsty přibližují, jeden prst po přiblížení posouvá,
+   dvojité klepnutí vrátí původní velikost. Platí pro fotku ve čtení (kniha i celá plocha). */
+(function readerGestures() {
+  if (typeof document === "undefined") return; // readerStep je z reading.js (načítá se později), volá se až při tahu
+  const pts = new Map(); let el = null, G = { s: 1, x: 0, y: 0 }, base = null, t0 = 0, x0 = 0, y0 = 0, multi = false, tapAt = 0;
+  const target = e => e.target.closest?.(".reader-photo-fit, .reader-image");
+  const centre = () => { const r = el.parentElement.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+  const list = () => [...pts.values()];
+  const draw = () => { el.style.transform = G.s > 1 ? `translate(${G.x}px,${G.y}px) scale(${G.s})` : ""; };
+  function limit() {
+    if (G.s <= 1.02) { G.s = 1; G.x = G.y = 0; return; }
+    G.s = Math.min(G.s, 6);
+    const r = el.parentElement.getBoundingClientRect(), mx = r.width * (G.s - 1) / 2, my = r.height * (G.s - 1) / 2;
+    G.x = Math.max(-mx, Math.min(mx, G.x)); G.y = Math.max(-my, Math.min(my, G.y));
+  }
+  function rebase() {
+    const a = list(); if (!a.length) { base = null; return; }
+    const mx = a.reduce((s, p) => s + p.x, 0) / a.length, my = a.reduce((s, p) => s + p.y, 0) / a.length, c = centre();
+    base = { d: a.length > 1 ? Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) : 0, mx, my, s: G.s, x: G.x, y: G.y, px: (mx - c.x - G.x) / G.s, py: (my - c.y - G.y) / G.s };
+  }
+  document.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse" || e.target.closest("button, select, label, input")) return;
+    const t = target(e); if (!t) return;
+    if (t !== el) { el = t; G = { s: 1, x: 0, y: 0 }; pts.clear(); } // po listování je fotka nový prvek
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) { multi = false; x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); } else multi = true;
+    rebase();
+  });
+  document.addEventListener("pointermove", e => {
+    const p = pts.get(e.pointerId); if (!p || !base || !el?.isConnected) return;
+    p.x = e.clientX; p.y = e.clientY;
+    const a = list(), c = centre(), mx = a.reduce((s, q) => s + q.x, 0) / a.length, my = a.reduce((s, q) => s + q.y, 0) / a.length;
+    if (a.length > 1 && base.d > 10) {
+      G.s = Math.max(1, base.s * Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) / base.d);
+      G.x = mx - c.x - G.s * base.px; G.y = my - c.y - G.s * base.py;
+    } else if (G.s > 1) { G.x = base.x + mx - base.mx; G.y = base.y + my - base.my; }
+    else return;
+    limit(); draw();
+  });
+  function up(e) {
+    if (!pts.delete(e.pointerId)) return;
+    if (!el?.isConnected) { pts.clear(); return; }
+    const dx = e.clientX - x0, dy = e.clientY - y0;
+    if (e.type === "pointerup" && !pts.size && !multi) {
+      if (G.s <= 1.02 && Date.now() - t0 < 900 && Math.abs(dx) > 70 && Math.abs(dx) > 1.5 * Math.abs(dy)) { readerStep(dx < 0 ? 1 : -1); return; }
+      if (Math.hypot(dx, dy) < 12) {
+        const now = Date.now();
+        if (now - tapAt < 350 && G.s > 1) { G.s = 1; G.x = G.y = 0; draw(); tapAt = 0; return; }
+        tapAt = now;
+      }
+    }
+    limit(); draw(); rebase();
+  }
+  document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
 })();

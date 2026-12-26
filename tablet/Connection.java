@@ -65,10 +65,49 @@ final class Connection {
         // HiPad má 3 GB RAM. Stejná delší strana jako na displeji a na TV.
         if (path.startsWith("/api/image?path="))
             path = "/api/thumb?size=1920&" + path.substring("/api/image?".length());
+        File saved = null;
+        if (cacheDir != null && path.startsWith("/api/thumb?")) { // náhledy a zmenšené fotky se ukládají na disk tabletu
+            try {
+                byte[] key = MessageDigest.getInstance("SHA-1").digest((base + path).getBytes(StandardCharsets.UTF_8));
+                StringBuilder name = new StringBuilder();
+                for (byte b : key) name.append(String.format("%02x", b & 255));
+                saved = new File(cacheDir, name.toString());
+            } catch (GeneralSecurityException ignored) {}
+            if (saved != null && saved.isFile() && saved.length() > 0) {
+                saved.setLastModified(System.currentTimeMillis());
+                return new WebResourceResponse("image/jpeg", null, new FileInputStream(saved));
+            }
+        }
         HttpsURLConnection c = open(path, "GET", null);
         String type = c.getContentType();
         if (c.getResponseCode() != 200 || type == null) throw new IOException();
+        if (saved != null && type.startsWith("image/")) {
+            ByteArrayOutputStream data = new ByteArrayOutputStream();
+            try (InputStream input = c.getInputStream()) {
+                byte[] buf = new byte[16384];
+                for (int n; (n = input.read(buf)) != -1;) data.write(buf, 0, n);
+            }
+            try {
+                cacheDir.mkdirs();
+                File tmp = new File(cacheDir, saved.getName() + ".tmp");
+                try (FileOutputStream out = new FileOutputStream(tmp)) { data.writeTo(out); }
+                if (!tmp.renameTo(saved)) tmp.delete();
+            } catch (IOException ignored) {} // bez uložení se fotka jen zobrazí
+            return new WebResourceResponse(type.split(";")[0], null, new ByteArrayInputStream(data.toByteArray()));
+        }
         return new WebResourceResponse(type.split(";")[0], type.startsWith("image/") ? null : "UTF-8", c.getInputStream());
+    }
+
+    /** Mezipaměť obrázků na tabletu; nejstarší soubory se mažou, aby nepřesáhla limit. */
+    static File cacheDir;
+    static void prune(long limit) {
+        File[] files = cacheDir == null ? null : cacheDir.listFiles();
+        if (files == null) return;
+        long total = 0;
+        for (File f : files) total += f.length();
+        if (total <= limit) return;
+        java.util.Arrays.sort(files, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+        for (File f : files) { if (total <= limit * 3 / 4) break; total -= f.length(); f.delete(); }
     }
 
     String request(String path, String method, String body) throws IOException {

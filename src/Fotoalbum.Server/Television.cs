@@ -97,7 +97,9 @@ internal sealed class Television : IAsyncDisposable
         return list.Select(p => new { id = p.Key, name = p.Value.Name, address = p.Value.Remote.ToString() });
     }
 
-    private async Task Command(Receiver tv, string action, params XElement[] args)
+    private async Task Command(Receiver tv, string action, params XElement[] args) => await CommandText(tv, action, args);
+
+    private async Task<string> CommandText(Receiver tv, string action, params XElement[] args)
     {
         XNamespace soap = "http://schemas.xmlsoap.org/soap/envelope/";
         var xml = new XElement(soap + "Envelope", new XAttribute(XNamespace.Xmlns + "s", soap),
@@ -109,6 +111,7 @@ internal sealed class Television : IAsyncDisposable
         request.Content = new StringContent(xml.ToString(SaveOptions.DisableFormatting), Encoding.UTF8, "text/xml");
         using var response = await http.SendAsync(request);
         response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync();
     }
 
     private async Task Start(Receiver tv, Guid id)
@@ -161,7 +164,8 @@ internal sealed class Television : IAsyncDisposable
                 new XElement(didl + "res", new XAttribute("protocolInfo", "http-get:*:image/jpeg:DLNA.ORG_PN=JPEG_LRG"),
                     new XAttribute("resolution", "1920x1080"), new XAttribute("size", jpeg.Length), url)));
             await Command(target!, "SetAVTransportURI", new XElement("CurrentURI", url), new XElement("CurrentURIMetaData", meta.ToString(SaveOptions.DisableFormatting)));
-            await Command(target!, "Play", new XElement("Speed", 1));
+            // Play jen když ho TV potřebuje: zbytečný Play vysouvá ovládací lištu přehrávače (LG) u každé fotky (2.22)
+            if (!await IsPlaying(target!)) await Command(target!, "Play", new XElement("Speed", 1));
         }
         catch
         {
@@ -169,6 +173,17 @@ internal sealed class Television : IAsyncDisposable
             throw;
         }
         finally { gate.Release(); }
+    }
+
+    private async Task<bool> IsPlaying(Receiver tv)
+    {
+        try
+        {
+            var reply = await CommandText(tv, "GetTransportInfo");
+            return reply.Contains("<CurrentTransportState>PLAYING<", StringComparison.OrdinalIgnoreCase)
+                || reply.Contains("<CurrentTransportState>TRANSITIONING<", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return false; }
     }
 
     private async Task Close()

@@ -260,7 +260,12 @@ public static class ServerHost
         });
 
         api.MapGet("/tree", (bool? fresh) => Results.Json(s.GetTree(fresh ?? false)));
-        api.MapGet("/folder", (string? path, bool? quick, CancellationToken ct) => Results.Json(s.OpenFolder(path ?? "", quick ?? false, ct)));
+        api.MapGet("/folder", (string? path, bool? quick, CancellationToken ct) =>
+        {
+            var result = s.OpenFolder(path ?? "", quick ?? false, ct);
+            PreviewWarmer.Start(s, result, options.HostKind == "tablet");
+            return Results.Json(result);
+        });
         api.MapPost("/folder/kind", (FolderKindRequest r) => { s.SetFolderKinds(r.Paths ?? [r.Path], r.Kind); return Results.Ok(); });
         api.MapPost("/folder/complete", (FolderCompletionRequest r) => Results.Json(s.CompleteFolder(r.Path, r.UndoBatch)));
 
@@ -380,3 +385,33 @@ public sealed record CaptionRequest(string Path, string? Caption, bool IsDraft, 
 public sealed record FlagsRequest(string Path, bool? Skip, bool? MarkedDelete, int? Rotation);
 public sealed record PositionRequest(string Folder, string Path);
 public sealed record QuitRequest(bool? MoveMarkedToBin);
+
+/// <summary>Na pozadí připraví náhledy fotek otevřené složky, aby je tablet při listování dostal hned.</summary>
+internal static class PreviewWarmer
+{
+    private static CancellationTokenSource? running;
+
+    public static void Start(FotoalbumService s, FolderPhotosDto folder, bool tablet)
+    {
+        var cts = new CancellationTokenSource();
+        Interlocked.Exchange(ref running, cts)?.Cancel();
+        var photos = folder.Photos;
+        var from = Math.Max(0, photos.FindIndex(p => string.Equals(p.Path, folder.LastPhoto, StringComparison.OrdinalIgnoreCase)));
+        var order = photos.Skip(from).Concat(photos.Take(from)).Take(80).Select(p => p.Path).ToList();
+        _ = Task.Run(async () =>
+        {
+            foreach (var path in order)
+            {
+                if (cts.IsCancellationRequested) return;
+                try
+                {
+                    var full = s.Library.Resolve(path);
+                    await s.Thumbs.GetAsync(full, 640, cts.Token);
+                    if (tablet) await s.Thumbs.GetAsync(full, 1920, cts.Token);
+                }
+                catch (OperationCanceledException) { return; }
+                catch { /* poškozená nebo chybějící fotka se přeskočí */ }
+            }
+        });
+    }
+}

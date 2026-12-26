@@ -184,6 +184,8 @@ public class Tablet extends Activity {
     }
 
     void display(Connection pc) {
+        Connection.cacheDir = new java.io.File(getCacheDir(), "fotky");
+        pool.execute(() -> Connection.prune(400L * 1024 * 1024)); // mezipaměť fotek nejvýše 400 MB
         WebView view = web = new WebView(this);
         view.getSettings().setJavaScriptEnabled(true);
         view.getSettings().setDomStorageEnabled(true);
