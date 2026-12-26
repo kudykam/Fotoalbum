@@ -40,8 +40,9 @@ public sealed class AppSettings
 
     // První zkouška ukládala i nevybranou výchozí hodnotu false.
     // Nové preference mají vlastní klíče, aby se uplatnila změna výchozího chování.
-    [System.Text.Json.Serialization.JsonPropertyName("YearPicker")]
-    public bool SimpleUi { get; set; } = File.Exists(Path.Combine(AppContext.BaseDirectory, "preview.flag"));
+    /// <summary>Výběr podle roků jako hlavní obrazovka. Původní rozhraní se stromem složek jde zapnout v nastavení.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("YearView")]
+    public bool SimpleUi { get; set; } = true;
     [System.Text.Json.Serialization.JsonPropertyName("AutoLocateOnCaption")]
     public bool AutoLocate { get; set; } = true;
 

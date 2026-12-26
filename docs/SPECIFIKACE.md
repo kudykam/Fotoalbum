@@ -552,7 +552,7 @@ Požadavky:
 ## 10.1 Zkušební varianta pro snadnější ovládání (13. 12. 2026)
 
 - Samostatné sestavení s prázdným souborem `preview.flag` vedle programu nemění automatické spouštění ve Windows. Sdílí knihovnu a nastavení s instalovanou verzí. Spouští se jen jedna verze současně.
-- V nastavení lze přepínat původní (výchozí) a jednoduché rozhraní nad stejným katalogem. Volba přežije restart. Jednoduchá varianta přímo pojmenuje popisování a prohlížení, zvýrazní hlavní akce a nabídne vedle dovolených i další alba.
+- V nastavení lze přepínat jednoduché (výchozí, hlavní obrazovka s roky – změna 26. 12. 2026) a původní rozhraní se stromem složek nad stejným katalogem. Volba přežije restart; volba uložená verzí 0.4.0 a staršími se jednou nahradí výchozí. Jednoduchá varianta přímo pojmenuje popisování a prohlížení, zvýrazní hlavní akce a nabídne vedle dovolených i další alba.
 - Čtení přeskočí prázdný úvod při listování a přehrávání. Na celé obrazovce bude dostupný návrat myší. Vyhledávání má opakovaně využívat připravené údaje.
 - Automatické určení polohy je opět výchozí pro popisované fotky (2.16.9). Po prvním neprázdném psaném nebo přepsaném textu jde zmenšený náhled do AI. Pouhé otevření, zapnutí mikrofonu, prohlížení a přeskočení prázdné fotky dotaz nespustí. Správce může automatiku vypnout. Stejný hledaný výraz není třeba opakovaně posílat AI.
 - Vyzkoušet přímé promítání z PC dle 2.3.1. Po výběru přijímače zpřístupnit jen aktuální dočasný snímek vybrané TV, po ukončení přenos zavřít. Alternativou je zrcadlení obrazovky. Server alb podle 2.3.2 a párování tabletu zůstávají na později.
@@ -563,7 +563,7 @@ Samostatná klikací ukázka `streamdeck/navrh.html` slouží k posouzení vzhle
 
 ### 10.1.2 Výběr fotek podle roku (13. 12. 2026)
 
-- V jednoduchém ovládání nahradí strom v obou záložkách obrázkový výběr. Při spuštění se nabídnou roky od nejnovějšího a návrat k poslední práci. Původní vzhled včetně stromu lze vrátit v nastavení. Zkušební sestavení předvolí jednoduché ovládání.
+- V jednoduchém ovládání nahradí strom v obou záložkách obrázkový výběr. Při spuštění se nabídnou roky od nejnovějšího a návrat k poslední práci. Původní vzhled včetně stromu lze vrátit v nastavení. Výběr podle roků je výchozí ve všech sestaveních, i ve vydané stabilní verzi (26. 12. 2026).
 - Rok vychází z data pořízení v katalogu, jinak z nejbližšího názvu složky s rokem. Zbytek patří pod „Bez roku“. Složka s více roky se nabídne v příslušných letech. Během prvního načítání se zařazení zpřesňuje. Výběr nemění uspořádání souborů.
 - Dlaždice roku ukáže místní náhledy, počet fotek a příklady alb. Po výběru roku jsou na jedné úrovni alba (např. Léto, dovolená). Pokud se album skládá z více složek, vpravo se nabídnou všechny složky s vlastními fotkami bez dalšího rozbalování, včetně fotek přímo v albu. Jediná složka se otevře rovnou. Ve Čtení lze také otevřít celé album.
 - Po výběru se otevře popisování nebo prohlížení. Při návratu zůstane zachovaný výběr. Popisek se před odchodem uloží. Náhledy i souhrny se vytvářejí bez AI.

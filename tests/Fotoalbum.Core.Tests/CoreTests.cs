@@ -188,16 +188,27 @@ public class FotoalbumServiceTests
         var paths = new AppPaths(temp.Sub("data"));
         using (var service = new FotoalbumService(paths))
         {
-            Assert.False(service.GetState().SimpleUi);
+            Assert.True(service.GetState().SimpleUi);
             Assert.True(service.GetState().AutoLocate);
-            service.Configure(null, null, simpleUi: true, autoLocate: false);
+            service.Configure(null, null, simpleUi: false, autoLocate: false);
         }
         using var restarted = new FotoalbumService(paths);
-        Assert.True(restarted.GetState().SimpleUi);
-        Assert.False(restarted.GetState().AutoLocate);
-        restarted.Configure(null, null, simpleUi: false);
         Assert.False(restarted.GetState().SimpleUi);
         Assert.False(restarted.GetState().AutoLocate);
+        restarted.Configure(null, null, simpleUi: true);
+        Assert.True(restarted.GetState().SimpleUi);
+        Assert.False(restarted.GetState().AutoLocate);
+    }
+
+    [Fact]
+    public void Ulozene_vypnuti_ze_starsi_verze_neschova_vyber_podle_roku()
+    {
+        using var temp = new TempDir();
+        var paths = new AppPaths(temp.Sub("data"));
+        File.WriteAllText(paths.SettingsFile, """{ "YearPicker": false, "TextSize": 120 }""");
+        using var service = new FotoalbumService(paths);
+        Assert.True(service.GetState().SimpleUi);
+        Assert.Equal(120, service.GetState().TextSize);
     }
 
     [Fact]
