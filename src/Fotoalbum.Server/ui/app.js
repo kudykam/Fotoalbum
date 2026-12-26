@@ -943,7 +943,7 @@ function renderCaption(newPhoto) {
   $("rawBox").hidden = !S.showRaw;
   if (S.showRaw) $("rawTxt").textContent = p.raw;
   $("cap").classList.toggle("rec", R.on);
-  if (R.on) { m.className = "mode rec"; m.textContent = "● " + (R.mode === "fix" ? "Diktujete úpravu " : "Diktujete ") + fmtTime(performance.now() - R.started); }
+  if (R.on) { m.className = "mode rec"; m.textContent = "● " + (R.mode === "fix" ? "Diktujete úpravu " : "Diktujete ") + fmtTime(performance.now() - R.started) + " z " + fmtTime(REC_MAX_MS); }
   m.hidden = !R.on; // stav popisku už ukazuje značka na fotce; nad polem zůstává jen údaj o diktování
   ta.placeholder = p && p.status === "skip" ? "Fotka je označená „bez popisku“. Když začnete psát, značka zmizí." : "Napište, co je na fotce.";
   if (S.host === "tablet" && p?.status !== "skip" && (tabletSpeech || S.ai?.hasKey))
@@ -1110,6 +1110,8 @@ function closeMenu() { if (!S.menu) return; S.menu = false; $("menu").hidden = t
 
 /* ---------- diktování a korektura (specifikace 3) ---------- */
 const R = { on: false, stream: null, ctx: null, proc: null, buf: [], len: 0, voicedSec: 0, lastVoice: 0, started: 0, timer: null, queue: Promise.resolve(), pending: 0, mode: "append", target: null, levels: [] };
+// Pojistka proti zapomenutému mikrofonu (spec. 3.2): každý přepsaný úsek stojí kredit.
+const REC_SILENCE_MS = 8000, REC_MAX_MS = 30000;
 function fmtTime(ms) { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
 
 async function loadAi() { try { S.ai = await api("GET", "/api/ai"); } catch { S.ai = null; } renderButtons(); loadActiveModels(); }
@@ -1135,10 +1137,14 @@ async function recStart(receive = null) {
   R.proc = R.ctx.createScriptProcessor(4096, 1, 1);
   R.proc.onaudioprocess = e => onAudio(e.inputBuffer.getChannelData(0));
   src.connect(R.proc); R.proc.connect(R.ctx.destination);
-  // pojistka: po minutě ticha (nebo po 10 minutách) se nahrávání zastaví samo
+  // pojistka: po delším tichu nebo po dosažení nejdelší délky se nahrávání zastaví samo
   R.timer = setInterval(() => {
     const now = performance.now();
-    if (now - R.lastVoice > 60000 || now - R.started > (receive ? 60000 : 600000)) recStop(); else if (!receive) { renderCaption(false); renderButtons(); }
+    const long = now - R.started >= REC_MAX_MS;
+    if (long || now - R.lastVoice >= REC_SILENCE_MS) {
+      toast(long ? "Diktování se po 30 sekundách samo ukončilo. Pro pokračování stiskněte znovu Diktovat." : "Bylo ticho, diktování se samo ukončilo.", null, 6000);
+      recStop();
+    } else if (!receive) { renderCaption(false); renderButtons(); }
   }, 500);
   renderAll(false);
   return true;

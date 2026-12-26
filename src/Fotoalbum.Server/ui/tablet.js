@@ -79,7 +79,7 @@ function tabletStart(receive,p) {
   R.on = true; R.started = performance.now();
   R.queue = new Promise(done => { R.native = done; });
   R.timer = setInterval(() => {
-    if (performance.now()-R.started > 90000) { Fotokronika.stop(); clearInterval(R.timer); }
+    if (performance.now()-R.started >= REC_MAX_MS) { Fotokronika.stop(); clearInterval(R.timer); }
     if (!receive) { renderCaption(false); renderButtons(); }
   },500);
   if (!receive) renderAll(false);

@@ -433,6 +433,8 @@ Požadavky:
 4. **Hlasové opravy**: další diktát typu „není to Keňa, ale Tanzanie, a přidej…“ AI rozpozná jako pokyn k úpravě a změní jen dotčené části.
 5. Historie verzí, ↶ Zpět / ↷ Znovu.
 
+**Omezení délky diktování (26. 12. 2026):** nahrávání se samo ukončí po **8 sekundách ticha**, nejpozději po **30 sekundách** (i když je v místnosti hluk). Platí pro popisek, úpravu popisku i hlasové hledání, na PC i tabletu. Důvod: zapomenutý mikrofon nesmí dál čerpat kredit. Další stisk Diktovat text doplní.
+
 ### 3.3 Pravidla pro AI
 - Styl: neosobní cestopis; délka nastavitelná.
 - **Nevymýšlet fakta**, která nebyla nadiktována.
